@@ -81,6 +81,105 @@ Cross-platform artifacts generally need to be built and signed on their target
 operating system. The repository provides macOS DMG/ZIP, Windows NSIS/portable,
 and Linux AppImage/DEB targets.
 
+## Agent-assisted GitHub releases
+
+Repository-owned agent instructions live at
+`.github/skills/github-release/SKILL.md`. The skill plans a current-platform
+release by default and requires explicit approval before creating or updating a
+GitHub Release.
+
+### Prerequisites
+
+- Run from the repository root on a clean `master` branch.
+- Install GitHub CLI and authenticate with `gh auth login`.
+- Configure `origin` as the SSH repository URL
+  (`git@github.com:vladsadovsky/grabpages.git`).
+- Install signing/notarization prerequisites for the current operating system
+  when producing a distributable signed build.
+- Update `package.json` to the intended semantic version and commit that change.
+- Create and push an annotated version tag pointing at the exact release commit:
+
+```bash
+git tag -a v0.1.0 -m "GrabPages v0.1.0"
+git push origin v0.1.0
+```
+
+The tag must match the package version. For example, package version `0.1.0`
+requires tag `v0.1.0`. The helper refuses to create a release tag implicitly.
+
+### Plan the release
+
+The default operation is a non-mutating plan:
+
+```bash
+node scripts/github-release-current.mjs --dry-run
+```
+
+For another explicitly matching tag:
+
+```bash
+node scripts/github-release-current.mjs --dry-run --tag v0.1.0
+```
+
+The plan reports the repository, version, tag, target commit, current platform,
+architecture, build command, expected artifact names, existing-release state,
+and all blocking problems. A nonzero exit means the release is not ready.
+
+### Publish after approval
+
+Publishing must be a separate, explicitly approved step:
+
+```bash
+node scripts/github-release-current.mjs --publish
+```
+
+Optional inputs:
+
+```bash
+node scripts/github-release-current.mjs \
+  --publish \
+  --tag v0.1.0 \
+  --notes "First public preview."
+
+node scripts/github-release-current.mjs --publish --prerelease
+```
+
+The helper runs type-checking, tests, and the current-platform package build.
+It creates `release/*.sha256`, then either:
+
+- creates a GitHub Release with a concise summary plus generated release notes,
+  attaching current-platform distributables and the checksum file; or
+- adds missing current-platform distributables and checksums to an existing
+  release while preserving its title and notes.
+
+It refuses to overwrite an existing asset name. A published immutable release
+may therefore need to be handled manually or through a new version/tag; do not
+delete or recreate a release/tag as a workaround without separate approval.
+
+### Verification
+
+After publishing:
+
+```bash
+gh release view v0.1.0 \
+  --json name,isDraft,isPrerelease,url,assets,tagName
+```
+
+Confirm:
+
+- the tag points at the intended commit;
+- the title and notes are accurate;
+- only expected current-platform distributables and checksum files are attached;
+- the SHA-256 values match the downloaded files;
+- the release is marked prerelease only when intended.
+
+One run represents only the host platform and architecture. A macOS run does
+not complete Windows or Linux assets; run the same workflow on each target OS
+for a complete multi-platform release.
+
+No release, tag, package build, or upload occurs merely by planning or by
+adding the skill to the repository.
+
 GUI and application architecture use local Vue state and focused composables.
 Pinia is intentionally deferred; the adoption conditions are listed in the
 design document.
