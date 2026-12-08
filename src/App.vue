@@ -189,7 +189,9 @@ const extractionSummary = computed(() => {
       </div>
 
       <form class="settings" @submit.prevent="start">
-        <label>
+        <label
+          v-tooltip="'The first page to load. Links discovered from the full page are crawled according to the scope and depth settings.'"
+        >
           Start URL
           <input
             v-model="options.url"
@@ -201,18 +203,24 @@ const extractionSummary = computed(() => {
         </label>
 
         <div class="field-row">
-          <label>
+          <label
+            v-tooltip="'Maximum number of links to follow from the start page. Depth 0 captures only the start page.'"
+          >
             Depth
             <input v-model.number="options.depth" type="number" min="0" max="20" />
           </label>
-          <label>
+          <label
+            v-tooltip="'Stops the crawl after this many unique pages. Unvisited links are reported when the limit is reached.'"
+          >
             Max pages
             <input v-model.number="options.maxPages" type="number" min="1" max="10000" />
           </label>
         </div>
 
         <div class="field-row">
-          <label>
+          <label
+            v-tooltip="'Maximum time allowed to load one page before it is marked as failed.'"
+          >
             Timeout (s)
             <input
               v-model.number="options.timeoutSeconds"
@@ -221,7 +229,9 @@ const extractionSummary = computed(() => {
               max="300"
             />
           </label>
-          <label>
+          <label
+            v-tooltip="'Extra wait after page load for JavaScript-created links and late layout changes.'"
+          >
             Quiet time (ms)
             <input
               v-model.number="options.quietMilliseconds"
@@ -237,6 +247,7 @@ const extractionSummary = computed(() => {
             class="properties-button"
             type="button"
             :disabled="isRunning"
+            v-tooltip="'Controls traversal order, permitted hosts and paths, home-page handling, and robots.txt policy.'"
             @click="openScopeDialog"
           >
             <span>
@@ -250,6 +261,7 @@ const extractionSummary = computed(() => {
             class="properties-button"
             type="button"
             :disabled="isRunning"
+            v-tooltip="'Controls the paper size and portrait or landscape orientation of generated PDF pages.'"
             @click="openPdfDialog"
           >
             <span>
@@ -263,6 +275,7 @@ const extractionSummary = computed(() => {
             class="properties-button"
             type="button"
             :disabled="isRunning"
+            v-tooltip="'Optionally removes repeated navigation and renders the page’s main content instead of the full page.'"
             @click="openExtractionDialog"
           >
             <span>
@@ -273,7 +286,9 @@ const extractionSummary = computed(() => {
           </button>
         </div>
 
-        <label>
+        <label
+          v-tooltip="'Destination for the merged PDF. A JSON manifest is written alongside it for audit and diagnostics.'"
+        >
           Output PDF
           <div class="path-control">
             <input :value="outputPath" readonly placeholder="Choose a destination" />
@@ -282,8 +297,21 @@ const extractionSummary = computed(() => {
         </label>
 
         <div class="actions">
-          <button class="primary" type="submit" :disabled="isRunning">Build PDF</button>
-          <button class="secondary" type="button" :disabled="!isRunning" @click="cancel">
+          <button
+            class="primary"
+            type="submit"
+            :disabled="isRunning"
+            v-tooltip="'Discover, render, assemble, and save pages using the current settings.'"
+          >
+            Build PDF
+          </button>
+          <button
+            class="secondary"
+            type="button"
+            :disabled="!isRunning"
+            v-tooltip="'Stops the active crawl after the current safe operation. The partial result is not written as a completed PDF.'"
+            @click="cancel"
+          >
             Cancel
           </button>
         </div>
@@ -386,7 +414,9 @@ const extractionSummary = computed(() => {
         </header>
 
         <div class="dialog-fields">
-          <label>
+          <label
+            v-tooltip="'Breadth first captures all pages at one depth before going deeper. Depth first follows a branch to completion.'"
+          >
             Traversal order
             <select v-model="scopeDraft.order">
               <option value="breadth-first">Breadth first</option>
@@ -395,7 +425,9 @@ const extractionSummary = computed(() => {
             </select>
           </label>
 
-          <label>
+          <label
+            v-tooltip="'Exact host stays on the starting hostname. Domain scope may also follow sibling subdomains of the same registrable domain.'"
+          >
             Domain scope
             <select v-model="scopeDraft.scope">
               <option value="exact-host">Exact host</option>
@@ -403,7 +435,9 @@ const extractionSummary = computed(() => {
             </select>
           </label>
 
-          <label>
+          <label
+            v-tooltip="'Limits links to the start URL’s directory, useful when shared site navigation points to unrelated sections.'"
+          >
             Path scope
             <select v-model="scopeDraft.pathScope">
               <option value="all">Any path on selected host/domain</option>
@@ -412,12 +446,18 @@ const extractionSummary = computed(() => {
             <small>Use the start directory to keep shared navigation from expanding the crawl.</small>
           </label>
 
-          <label class="checkbox">
+          <label
+            class="checkbox"
+            v-tooltip="'Skips common site-root documents such as / and /index.php while keeping other links eligible.'"
+          >
             <input v-model="scopeDraft.excludeHome" type="checkbox" />
             Exclude the site's home page
           </label>
 
-          <label class="checkbox">
+          <label
+            class="checkbox"
+            v-tooltip="'Checks robots.txt rules before loading each page. Disable only when you are authorized to crawl the target.'"
+          >
             <input v-model="scopeDraft.respectRobots" type="checkbox" />
             Respect robots.txt
           </label>
@@ -450,7 +490,9 @@ const extractionSummary = computed(() => {
         </header>
 
         <div class="dialog-fields field-row">
-          <label>
+          <label
+            v-tooltip="'Sets the physical paper dimensions used when Chromium prints each source page.'"
+          >
             Page size
             <select v-model="pdfDraft.pageSize">
               <option>A4</option>
@@ -458,7 +500,9 @@ const extractionSummary = computed(() => {
               <option>Legal</option>
             </select>
           </label>
-          <label>
+          <label
+            v-tooltip="'Rotates the page layout for wide content. Individual source pages may still use their own page breaks.'"
+          >
             Orientation
             <select v-model="pdfDraft.landscape">
               <option :value="false">Portrait</option>
@@ -498,7 +542,9 @@ const extractionSummary = computed(() => {
         </header>
 
         <div class="dialog-fields">
-          <label>
+          <label
+            v-tooltip="'Full page preserves the site exactly. Auto clean uses extraction only when confident; Clean only fails uncertain pages.'"
+          >
             Output mode
             <select v-model="extractionDraft.contentMode">
               <option value="full-page">Full page — faithful rendering</option>
@@ -508,7 +554,9 @@ const extractionSummary = computed(() => {
             <small>Full page is the safe default and does not modify page content.</small>
           </label>
 
-          <label>
+          <label
+            v-tooltip="'Automatic tries semantic <main> or <article> content first, then Mozilla Readability. Specific modes skip the other strategy.'"
+          >
             Extraction strategy
             <select v-model="extractionDraft.extractionStrategy">
               <option value="auto">Semantic first, then Readability</option>
@@ -517,34 +565,51 @@ const extractionSummary = computed(() => {
             </select>
           </label>
 
-          <label class="checkbox">
+          <label
+            class="checkbox"
+            v-tooltip="'Lets each site’s @media print rules hide or rearrange content before extraction and printing.'"
+          >
             <input v-model="extractionDraft.honorPrintStyles" type="checkbox" />
             Honor the site's print stylesheet
           </label>
 
-          <label class="checkbox">
+          <label
+            class="checkbox"
+            v-tooltip="'Removes navigation-like blocks only when the same block appears on multiple pages across the crawl.'"
+          >
             <input v-model="extractionDraft.removeRepeatedBoilerplate" type="checkbox" />
             Detect and remove repeated site boilerplate
           </label>
 
           <fieldset class="policy-group">
             <legend>Preserve from the extracted content</legend>
-            <label class="checkbox">
+            <label
+              class="checkbox"
+              v-tooltip="'Keeps tabular data in the extracted main-content region.'"
+            >
               <input v-model="extractionDraft.preserveTables" type="checkbox" />
               Tables
             </label>
-            <label class="checkbox">
+            <label
+              class="checkbox"
+              v-tooltip="'Keeps images, figures, video placeholders, and captions in the extracted region.'"
+            >
               <input v-model="extractionDraft.preserveImages" type="checkbox" />
               Images and figures
             </label>
-            <label class="checkbox">
+            <label
+              class="checkbox"
+              v-tooltip="'Keeps code and preformatted text in extracted documentation pages.'"
+            >
               <input v-model="extractionDraft.preserveCode" type="checkbox" />
               Code and preformatted blocks
             </label>
           </fieldset>
 
           <div class="field-row">
-            <label>
+            <label
+              v-tooltip="'Rejects short extractions that are likely navigation, empty shells, or application screens.'"
+            >
               Minimum content (characters)
               <input
                 v-model.number="extractionDraft.minimumContentLength"
@@ -553,7 +618,9 @@ const extractionSummary = computed(() => {
                 max="10000"
               />
             </label>
-            <label>
+            <label
+              v-tooltip="'Higher values reduce omissions by requiring stronger structural evidence, but create more full-page fallbacks.'"
+            >
               Confidence threshold
               <input
                 v-model.number="extractionDraft.confidenceThreshold"
@@ -565,7 +632,10 @@ const extractionSummary = computed(() => {
             </label>
           </div>
 
-          <label class="checkbox">
+          <label
+            class="checkbox"
+            v-tooltip="'In Auto clean mode, uncertain extraction uses the original full page. Clean only ignores this setting.'"
+          >
             <input
               v-model="extractionDraft.fallbackToFullPage"
               type="checkbox"

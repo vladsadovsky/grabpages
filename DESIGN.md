@@ -313,6 +313,17 @@ chosen; Cancel, Escape, the close button, or clicking the backdrop discards
 unapplied changes. A one-line summary remains visible on the main pane so users
 can review active settings without opening each dialog.
 
+### 7.3 Contextual help
+
+Controls use short delayed tooltips on pointer hover and immediate tooltips on
+keyboard focus. Tooltips are limited to one or two sentences and do not add
+question-mark icons or permanent helper text. They are linked with
+`aria-describedby` and `aria-description` for assistive technology.
+
+The native Help menu provides detailed workflow and policy guidance. This keeps
+the main form scannable while preserving explanations for controls whose effect
+is not obvious from the label alone.
+
 ## 8. Project layout
 
 ```text

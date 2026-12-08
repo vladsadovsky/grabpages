@@ -1,4 +1,11 @@
-import { app, BrowserWindow, nativeImage } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  Menu,
+  nativeImage,
+  type MenuItemConstructorOptions,
+} from 'electron'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { existsSync } from 'node:fs'
@@ -28,6 +35,7 @@ app.whenReady().then(async () => {
   }
 
   registerIpcHandlers(() => mainWindow)
+  createApplicationMenu()
   await createWindow()
 })
 
@@ -84,4 +92,87 @@ async function createWindow(): Promise<void> {
   } else {
     await mainWindow.loadFile(join(currentDir, '../dist/index.html'))
   }
+}
+
+function createApplicationMenu(): void {
+  const helpDetail = `GrabPages turns a linked website tree into one ordered PDF.
+
+Main controls
+• Depth: depth 0 captures only the start page; each followed link adds one level.
+• Max pages: a safety limit for unique pages.
+• Timeout: maximum load time for an individual page.
+• Quiet time: extra time after load for JavaScript and late content.
+
+Property dialogs
+• Scope controls traversal order, allowed hosts and paths, home-page exclusion, and robots.txt.
+• PDF controls paper size and orientation.
+• Content extraction is optional. Full page is the faithful default. Auto clean uses semantic HTML and Mozilla Readability, with conservative confidence checks and full-page fallback.
+
+Large crawls
+Use start-directory path scope and Exclude home for a focused documentation or course section. GrabPages warns before high-depth or high-page-count runs and reports crawl, capture, assembly, and writing stages.
+
+Tooltips
+Hover over a control, or reach it with the keyboard, for a short explanation. This Help menu contains the complete workflow guidance.`
+
+  const helpMenu: MenuItemConstructorOptions = {
+    label: 'Help',
+    submenu: [
+      {
+        label: 'GrabPages Help',
+        accelerator: 'F1',
+        click: () =>
+          dialog.showMessageBox({
+            type: 'info',
+            title: 'GrabPages Help',
+            message: 'GrabPages — Usage and policy guide',
+            detail: helpDetail,
+            buttons: ['OK'],
+          }),
+      },
+    ],
+  }
+
+  const fileMenu: MenuItemConstructorOptions = {
+    label: 'File',
+    submenu: [
+      process.platform === 'darwin'
+        ? ({ role: 'close' } as MenuItemConstructorOptions)
+        : ({ role: 'quit' } as MenuItemConstructorOptions),
+    ],
+  }
+  const editMenu: MenuItemConstructorOptions = {
+    label: 'Edit',
+    submenu: [
+      { role: 'undo' },
+      { role: 'redo' },
+      { type: 'separator' },
+      { role: 'cut' },
+      { role: 'copy' },
+      { role: 'paste' },
+      { role: 'selectAll' },
+    ] as MenuItemConstructorOptions[],
+  }
+  const appMenu: MenuItemConstructorOptions = {
+    label: app.name,
+    submenu: [
+      { role: 'about' },
+      { type: 'separator' },
+      { role: 'services' },
+      { type: 'separator' },
+      { role: 'hide' },
+      { role: 'hideOthers' },
+      { role: 'unhide' },
+      { type: 'separator' },
+      { role: 'quit' },
+    ] as MenuItemConstructorOptions[],
+  }
+  const template: MenuItemConstructorOptions[] = [
+    ...(process.platform === 'darwin'
+      ? [appMenu]
+      : []),
+    fileMenu,
+    editMenu,
+    helpMenu,
+  ]
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }

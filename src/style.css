@@ -33,6 +33,32 @@ button:disabled {
   opacity: 0.5;
 }
 
+.control-tooltip {
+  position: fixed;
+  z-index: 10000;
+  max-width: 290px;
+  padding: 8px 10px;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  border-radius: 7px;
+  opacity: 0;
+  color: #f5f9fc;
+  background: #091c2b;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.24);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  pointer-events: none;
+  transform: translateY(2px);
+  transition:
+    opacity 100ms ease,
+    transform 100ms ease;
+}
+
+.control-tooltip.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
 .app-shell {
   display: grid;
   grid-template-columns: 360px minmax(0, 1fr);
