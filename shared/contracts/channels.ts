@@ -4,4 +4,5 @@ export const IPC_CHANNELS = {
   startCrawl: 'grabpages:start-crawl',
   cancelCrawl: 'grabpages:cancel-crawl',
   crawlEvent: 'grabpages:crawl-event',
+  appearanceChange: 'grabpages:appearance-change',
 } as const

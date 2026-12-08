@@ -19,6 +19,7 @@ Options:
   --exclude-home                       Always exclude site-root documents
   --include-home                       Always include site-root documents
   --exclude-common                     Exclude high-confidence utility pages
+  --include-common                     Include common utility pages
   --max-pages <number>
   --timeout <seconds>
   --quiet-ms <milliseconds>
@@ -111,7 +112,7 @@ function parseArguments(argv: string[]): CliInvocation {
   let landscape: boolean = defaultCrawlOptions.landscape
   let respectRobots: boolean = defaultCrawlOptions.respectRobots
   let excludeHome: boolean | undefined
-  let excludeCommonPages = false
+  let excludeCommonPages: boolean = defaultCrawlOptions.excludeCommonPages
   let honorPrintStyles: boolean = defaultCrawlOptions.honorPrintStyles
   let removeRepeatedBoilerplate: boolean = defaultCrawlOptions.removeRepeatedBoilerplate
   let preserveTables: boolean = defaultCrawlOptions.preserveTables
@@ -151,6 +152,10 @@ function parseArguments(argv: string[]): CliInvocation {
     }
     if (argument === '--exclude-common') {
       excludeCommonPages = true
+      continue
+    }
+    if (argument === '--include-common') {
+      excludeCommonPages = false
       continue
     }
     if (argument === '--screen-css') {

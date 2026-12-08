@@ -38,16 +38,16 @@ export const defaultCrawlOptions = {
   depth: 2,
   order: 'breadth-first',
   scope: 'exact-host',
-  pathScope: 'all',
+  pathScope: 'start-directory',
   excludeHome: true,
-  excludeCommonPages: false,
+  excludeCommonPages: true,
   maxPages: 100,
   timeoutSeconds: 30,
   quietMilliseconds: 250,
   respectRobots: true,
   pageSize: 'A4',
   landscape: false,
-  contentMode: 'full-page',
+  contentMode: 'auto-clean',
   extractionStrategy: 'auto',
   honorPrintStyles: true,
   removeRepeatedBoilerplate: true,
@@ -55,7 +55,7 @@ export const defaultCrawlOptions = {
   preserveImages: true,
   preserveCode: true,
   minimumContentLength: 300,
-  confidenceThreshold: 0.55,
+  confidenceThreshold: 0.6,
   fallbackToFullPage: true,
 } as const
 
@@ -127,10 +127,13 @@ export interface CrawlResult {
   pdfPageCount: number
 }
 
+export type Appearance = 'system' | 'light' | 'dark' | 'sepia'
+
 export interface GuiApi {
   chooseOutputPath: (url?: string) => Promise<string | undefined>
   openOutputFolder: (path: string) => Promise<void>
   startCrawl: (options: CrawlOptions, outputPath: string) => Promise<CrawlResult>
   cancelCrawl: () => Promise<void>
   onCrawlEvent: (listener: (event: CrawlEvent) => void) => () => void
+  onAppearanceChange: (listener: (appearance: Appearance) => void) => () => void
 }

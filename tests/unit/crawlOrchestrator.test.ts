@@ -1,8 +1,24 @@
 import { describe, expect, it } from 'vitest'
 import { CrawlOrchestrator } from '../../electron/services/crawlOrchestrator.js'
 import type { LoadedPage, PageAdapter } from '../../electron/services/pageAdapter.js'
-import type { CrawlOptions } from '../../shared/contracts/crawl.js'
-import { PDFDocument } from 'pdf-lib'
+import {
+  defaultCrawlOptions,
+  type CrawlOptions,
+} from '../../shared/contracts/crawl.js'
+import {
+  isNavigationLikeName,
+  isNarrowLinkColumn,
+} from '../../electron/services/extractionPolicy.js'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import {
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFString,
+} from 'pdf-lib'
 
 const graph: Record<string, LoadedPage> = {
   'https://example.com/a': {
@@ -90,6 +106,39 @@ const baseOptions: CrawlOptions = {
 }
 
 describe('CrawlOrchestrator', () => {
+  it('uses conservative default crawl scope and 60% extraction confidence', () => {
+    expect(defaultCrawlOptions).toMatchObject({
+      order: 'breadth-first',
+      scope: 'exact-host',
+      pathScope: 'start-directory',
+      excludeHome: true,
+      excludeCommonPages: true,
+      respectRobots: true,
+      contentMode: 'auto-clean',
+      confidenceThreshold: 0.6,
+    })
+  })
+
+  it('recognizes legacy navigation names and narrow linked columns', () => {
+    expect(isNavigationLikeName('table_cell_leftside')).toBe(true)
+    expect(isNavigationLikeName('primary-sidebar navigation-menu')).toBe(true)
+    expect(isNavigationLikeName('body_normal')).toBe(false)
+    expect(
+      isNarrowLinkColumn(
+        { width: 212, linkCount: 10, textLength: 427 },
+        [548],
+        760,
+      ),
+    ).toBe(true)
+    expect(
+      isNarrowLinkColumn(
+        { width: 526, linkCount: 35, textLength: 641 },
+        [212],
+        760,
+      ),
+    ).toBe(false)
+  })
+
   it.each([
     ['breadth-first', ['A', 'B', 'C', 'D']],
     ['depth-first', ['A', 'B', 'D', 'C']],
@@ -137,5 +186,70 @@ describe('CrawlOrchestrator', () => {
       'https://example.com/a',
       'https://example.com/b',
     ])
+  })
+
+  it('rewrites captured hyperlinks as internal PDF destinations', async () => {
+    class LinkedAdapter extends FixtureAdapter {
+      async renderPdf(url = '') {
+        const document = await PDFDocument.create()
+        const page = document.addPage()
+        const internalAction = document.context.obj({
+          S: 'URI',
+          URI: PDFString.of('https://example.com/b#section'),
+        })
+        const externalAction = document.context.obj({
+          S: 'URI',
+          URI: PDFString.of('https://outside.example/resource'),
+        })
+        const addLink = (action: PDFDict) => {
+          const annotation = document.context.register(
+            document.context.obj({
+              Type: 'Annot',
+              Subtype: 'Link',
+              Rect: [0, 0, 20, 20],
+              Border: [0, 0, 0],
+              A: action,
+            }),
+          )
+          page.node.addAnnot(annotation)
+        }
+        addLink(internalAction)
+        addLink(externalAction)
+        return {
+          pdf: await document.save(),
+          mode: 'full-page' as const,
+          reason: `Rendered ${url}`,
+        }
+      }
+    }
+
+    const directory = await mkdtemp(join(tmpdir(), 'grabpages-links-'))
+    const outputPath = join(directory, 'result.pdf')
+    try {
+      const orchestrator = new CrawlOrchestrator(new LinkedAdapter())
+      await orchestrator.run({ ...baseOptions, depth: 1 }, outputPath)
+      const output = await PDFDocument.load(await readFile(outputPath))
+      const firstPageAnnotations = output.getPages()[0]?.node.Annots()
+      expect(firstPageAnnotations?.size()).toBe(2)
+      if (!firstPageAnnotations) {
+        throw new Error('Expected annotations on the first captured page.')
+      }
+
+      const internalAnnotation = output.context.lookup(firstPageAnnotations.get(0), PDFDict)
+      const internalAction = internalAnnotation.lookup(PDFName.of('A'), PDFDict)
+      expect(internalAction.lookup(PDFName.of('S'), PDFName).decodeText()).toBe('GoTo')
+      const internalDestination = internalAction.lookup(PDFName.of('D'), PDFArray)
+      expect(internalAction.has(PDFName.of('URI'))).toBe(false)
+      expect(internalDestination.get(0)).toEqual(output.getPages()[1]?.ref)
+
+      const externalAnnotation = output.context.lookup(firstPageAnnotations.get(1), PDFDict)
+      const externalAction = externalAnnotation.lookup(PDFName.of('A'), PDFDict)
+      expect(externalAction.lookup(PDFName.of('S'), PDFName).decodeText()).toBe('URI')
+      expect(externalAction.lookup(PDFName.of('URI'), PDFString).decodeText()).toBe(
+        'https://outside.example/resource',
+      )
+    } finally {
+      await rm(directory, { recursive: true })
+    }
   })
 })

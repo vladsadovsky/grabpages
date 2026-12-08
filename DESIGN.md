@@ -144,8 +144,8 @@ The generated PDF contains:
 
 Rendering modes:
 
-1. **Full page** — default, faithful page rendering.
-2. **Auto clean** — render the extracted main content when the configured
+1. **Full page** — faithful page rendering.
+2. **Auto clean** (default) — render the extracted main content when the configured
    confidence threshold is met; otherwise obey the fallback policy.
 3. **Clean only** — require a qualifying extraction and mark the page failed
    when it is uncertain. This mode never falls back.
@@ -155,7 +155,8 @@ Extraction order:
 1. Honor the site's print CSS unless screen CSS is explicitly selected.
 2. Prefer a visible `<main>` or `[role="main"]`, then `<article>`.
 3. Apply Mozilla Readability when the selected strategy permits it.
-4. Remove only boilerplate signatures repeated across multiple crawled pages.
+4. Remove explicit navigation landmarks and narrow, link-heavy legacy layout
+   columns, plus boilerplate signatures repeated across multiple crawled pages.
 5. Preserve or remove tables, images/figures, and code according to policy.
 6. Require minimum extracted text and confidence thresholds.
 7. Fall back to the original full page only in Auto clean mode when enabled.

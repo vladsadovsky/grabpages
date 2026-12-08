@@ -1,6 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC_CHANNELS } from '../shared/contracts/channels.js'
-import type { CrawlEvent, CrawlOptions, GuiApi } from '../shared/contracts/crawl.js'
+import type {
+  Appearance,
+  CrawlEvent,
+  CrawlOptions,
+  GuiApi,
+} from '../shared/contracts/crawl.js'
 
 const api: GuiApi = {
   chooseOutputPath: (url?: string) =>
@@ -14,6 +19,12 @@ const api: GuiApi = {
     const wrapped = (_event: Electron.IpcRendererEvent, payload: CrawlEvent) => listener(payload)
     ipcRenderer.on(IPC_CHANNELS.crawlEvent, wrapped)
     return () => ipcRenderer.removeListener(IPC_CHANNELS.crawlEvent, wrapped)
+  },
+  onAppearanceChange: (listener: (appearance: Appearance) => void) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, appearance: Appearance) =>
+      listener(appearance)
+    ipcRenderer.on(IPC_CHANNELS.appearanceChange, wrapped)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.appearanceChange, wrapped)
   },
 }
 

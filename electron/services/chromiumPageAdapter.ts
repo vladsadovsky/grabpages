@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import type { CrawlOptions } from '../../shared/contracts/crawl.js'
 import type { PageAdapter, LoadedPage, RenderedPage } from './pageAdapter.js'
 import { isAllowedByRobots } from './robotsPolicy.js'
+import { isNavigationLikeName, isNarrowLinkColumn } from './extractionPolicy.js'
 
 const require = createRequire(import.meta.url)
 const READABILITY_SOURCE = readFileSync(
@@ -38,7 +39,7 @@ export class ChromiumPageAdapter implements PageAdapter {
           return (result >>> 0).toString(36)
         }
         const boilerplateSignatures = Array.from(document.querySelectorAll(
-          'body header, body nav, body aside, body footer, [role="navigation"], [role="complementary"], [class*="nav"], [id*="nav"], [class*="sidebar"], [id*="sidebar"]'
+          'body header, body nav, body aside, body footer, [role="navigation"], [role="complementary"], [class*="nav"], [id*="nav"], [class*="menu"], [id*="menu"], [class*="sidebar"], [id*="sidebar"], [class*="leftside"], [id*="leftside"]'
         )).map(node => {
           const selector = selectorFor(node)
           const normalized = (node.innerText || '').replace(/\\\\s+/g, ' ').trim().slice(0, 500)
@@ -226,6 +227,8 @@ export class ChromiumPageAdapter implements PageAdapter {
         ${READABILITY_SOURCE}
         const options = ${JSON.stringify(options)}
         const repeatedSelectors = ${JSON.stringify(selectors)}
+        const isNavigationLikeName = ${isNavigationLikeName.toString()}
+        const isNarrowLinkColumn = ${isNarrowLinkColumn.toString()}
         const originalTitle = document.title
         const visible = node => {
           const style = getComputedStyle(node)
@@ -279,16 +282,59 @@ export class ChromiumPageAdapter implements PageAdapter {
           })
           document.body.style.removeProperty('overflow')
         }
-        const totalText = (document.body.innerText || '').replace(/\\\\s+/g, ' ').trim().length
-        const working = document.cloneNode(true)
-
+        const structuralNoise = new Set()
+        document.querySelectorAll(
+          'header, nav, aside, footer, [role="navigation"], [role="complementary"], [role="banner"], [role="contentinfo"]'
+        ).forEach(node => structuralNoise.add(node))
+        document.querySelectorAll('[class], [id]').forEach(node => {
+          if (isNavigationLikeName((node.id + ' ' + node.className).trim())) {
+            structuralNoise.add(node)
+          }
+        })
         for (const selector of repeatedSelectors) {
           try {
-            working.querySelectorAll(selector).forEach(node => {
-              if (!node.closest('main, article, [role="main"]')) node.remove()
-            })
+            document.querySelectorAll(selector).forEach(node => structuralNoise.add(node))
           } catch {}
         }
+        for (const row of document.querySelectorAll('tr')) {
+          const cells = Array.from(row.children).filter(node =>
+            node.matches('td, th') && visible(node)
+          )
+          if (cells.length < 2) continue
+          const rowWidth = row.getBoundingClientRect().width
+          const metrics = cells.map(cell => ({
+            cell,
+            width: cell.getBoundingClientRect().width,
+            linkCount: cell.querySelectorAll('a[href]').length,
+            textLength: (cell.innerText || '').replace(/\\\\s+/g, ' ').trim().length
+          }))
+          for (const metric of metrics) {
+            const siblingWidths = metrics
+              .filter(other => other.cell !== metric.cell)
+              .map(other => other.width)
+            if (isNarrowLinkColumn(metric, siblingWidths, rowWidth)) {
+              structuralNoise.add(metric.cell)
+            }
+          }
+        }
+        const noiseNodes = Array.from(structuralNoise)
+        for (const node of noiseNodes) {
+          if (!noiseNodes.some(other => other !== node && other.contains(node))) {
+            node.remove()
+          }
+        }
+
+        const semanticAttribute = 'data-grabpages-semantic'
+        const semanticCandidates = Array.from(
+          document.querySelectorAll('main, [role="main"], article')
+        ).filter(visible)
+          .sort((left, right) => (right.innerText || '').length - (left.innerText || '').length)
+        const originalSemantic = semanticCandidates[0] || null
+        originalSemantic?.setAttribute(semanticAttribute, '')
+
+        const totalText = (document.body.innerText || '').replace(/\\\\s+/g, ' ').trim().length
+        const working = document.cloneNode(true)
+        originalSemantic?.removeAttribute(semanticAttribute)
 
         if (!options.preserveTables) working.querySelectorAll('table').forEach(node => node.remove())
         if (!options.preserveImages) {
@@ -298,17 +344,14 @@ export class ChromiumPageAdapter implements PageAdapter {
           working.querySelectorAll('pre, code').forEach(node => node.remove())
         }
 
-        const semanticCandidates = Array.from(
-          working.querySelectorAll('main, [role="main"], article')
-        ).filter(visible)
-          .sort((left, right) => (right.innerText || '').length - (left.innerText || '').length)
-        const semantic = semanticCandidates[0] || null
+        const semantic = working.querySelector('[' + semanticAttribute + ']')
         let html = ''
         let text = ''
         let strategy = ''
         let confidence = 0
 
         if (semantic && options.extractionStrategy !== 'readability') {
+          semantic.removeAttribute(semanticAttribute)
           html = semantic.outerHTML
           text = (semantic.innerText || '').replace(/\\\\s+/g, ' ').trim()
           strategy = semantic.matches('main, [role="main"]')

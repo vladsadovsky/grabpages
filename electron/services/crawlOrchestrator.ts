@@ -9,7 +9,16 @@ import { crawlOptionsSchema } from '../../shared/contracts/crawl.js'
 import { getCommonPageConfidence } from '../../shared/urlHelpers.js'
 import type { PageAdapter, BoilerplateSignature, RenderedPage } from './pageAdapter.js'
 import { canonicalizeUrl, isUrlAllowedByPathPolicy, isUrlInScope } from './urlPolicy.js'
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
+import {
+  PDFDict,
+  PDFDocument,
+  PDFHexString,
+  PDFName,
+  PDFRef,
+  PDFString,
+  StandardFonts,
+  rgb,
+} from 'pdf-lib'
 import { writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { mkdir } from 'node:fs/promises'
@@ -219,6 +228,7 @@ export class CrawlOrchestrator {
     }
 
     const outputDocument = await PDFDocument.create()
+    const capturedDestinations = new Map<string, PDFRef>()
     this.onEvent({
       type: 'phase',
       phase: 'assembling',
@@ -250,6 +260,17 @@ export class CrawlOrchestrator {
         copiedPages.forEach((copied) => outputDocument.addPage(copied))
         page.pdfPageCount = copiedPages.length
         renderedPages += copiedPages.length
+        if (copiedPages[0]) {
+          const destination = copiedPages[0].ref
+          const finalUrl = canonicalizeUrl(page.finalUrl ?? '')
+          const requestedUrl = canonicalizeUrl(page.requestedUrl)
+          if (finalUrl) {
+            capturedDestinations.set(finalUrl, destination)
+          }
+          if (requestedUrl) {
+            capturedDestinations.set(requestedUrl, destination)
+          }
+        }
       } catch (error) {
         if (signal.aborted) {
           throw new CrawlCancelledError()
@@ -263,6 +284,7 @@ export class CrawlOrchestrator {
     if (renderedPages === 0) {
       throw new NoPagesRenderedError()
     }
+    this.rewriteInternalLinks(outputDocument, capturedDestinations)
     await this.addCreditPage(outputDocument, manifest, documentTitle, renderedPages)
 
     let outputBytes: Uint8Array
@@ -371,6 +393,52 @@ export class CrawlOrchestrator {
     return (path || url.hostname.replace(/^www\./i, ''))
       .replace(/[-_]+/g, ' ')
       .replace(/\b\w/g, (letter) => letter.toUpperCase())
+  }
+
+  private rewriteInternalLinks(
+    document: PDFDocument,
+    destinations: Map<string, PDFRef>,
+  ): void {
+    const actionKey = PDFName.of('A')
+    const subtypeKey = PDFName.of('Subtype')
+    const linkName = PDFName.of('Link')
+    const uriKey = PDFName.of('URI')
+    const actionTypeKey = PDFName.of('S')
+    const destinationKey = PDFName.of('D')
+
+    for (const page of document.getPages()) {
+      const annotations = page.node.Annots()
+      if (!annotations) {
+        continue
+      }
+      for (const annotationRef of annotations.asArray()) {
+        const annotation = document.context.lookupMaybe(annotationRef, PDFDict)
+        if (
+          !annotation ||
+          annotation.lookupMaybe(subtypeKey, PDFName)?.decodeText() !== linkName.decodeText()
+        ) {
+          continue
+        }
+        const action = annotation.lookupMaybe(actionKey, PDFDict)
+        if (action?.lookupMaybe(actionTypeKey, PDFName)?.decodeText() !== 'URI') {
+          continue
+        }
+        const uri = action.lookupMaybe(uriKey, PDFString, PDFHexString)
+        if (!uri) {
+          continue
+        }
+        const target = destinations.get(canonicalizeUrl(uri.decodeText()) ?? '')
+        if (!target) {
+          continue
+        }
+        action.set(actionTypeKey, PDFName.of('GoTo'))
+        action.delete(uriKey)
+        action.set(
+          destinationKey,
+          document.context.obj([target, 'XYZ', null, null, null]),
+        )
+      }
+    }
   }
 
   private emitPage(page: CrawlPage): void {

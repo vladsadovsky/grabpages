@@ -6,7 +6,6 @@ export function useCrawlSession() {
   const options = ref<CrawlOptions>({
     ...defaultCrawlOptions,
     url: 'https://example.com',
-    excludeHome: false,
   })
   const pages = ref<CrawlPage[]>([])
   const phase = ref<

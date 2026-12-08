@@ -151,36 +151,11 @@ button:disabled {
     var(--sidebar);
 }
 
-.theme-control {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-  margin: -14px 0 18px;
-  color: var(--sidebar-muted);
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.theme-control select {
-  padding: 6px 9px;
-  border: 1px solid rgb(255 255 255 / 0.13);
-  border-radius: 7px;
-  outline: none;
-  color: var(--sidebar-text);
-  background: var(--sidebar-input);
-}
-
-.theme-control option {
-  color: var(--text);
-  background: var(--surface);
-}
-
 .brand {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-bottom: 30px;
+  margin-bottom: 28px;
 }
 
 .brand-icon {
@@ -318,6 +293,34 @@ p {
 .settings-buttons {
   display: grid;
   gap: 9px;
+}
+
+.settings .confidence-control {
+  gap: 7px;
+  padding-top: 1px;
+}
+
+.confidence-control > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.confidence-control output {
+  color: var(--sidebar-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.confidence-control input[type="range"] {
+  height: 18px;
+  padding: 0;
+  border: 0;
+  accent-color: var(--accent-soft);
+  background: transparent;
+}
+
+.confidence-control input[type="range"]:disabled {
+  opacity: 0.45;
 }
 
 .actions {
@@ -596,6 +599,8 @@ p {
 
 .settings-dialog {
   width: min(480px, calc(100vw - 40px));
+  max-height: calc(100vh - 40px);
+  overflow: hidden;
   padding: 0;
   border: 1px solid var(--border);
   border-radius: 14px;
@@ -606,8 +611,6 @@ p {
 
 .extraction-dialog {
   width: min(560px, calc(100vw - 40px));
-  max-height: calc(100vh - 40px);
-  overflow-y: auto;
 }
 
 .settings-dialog::backdrop {
@@ -617,6 +620,12 @@ p {
 
 .settings-dialog form {
   display: grid;
+  grid-template-rows: auto minmax(0, auto) auto;
+  max-height: calc(100vh - 40px);
+}
+
+.settings-dialog form > .dialog-fields {
+  overflow-y: auto;
 }
 
 .settings-dialog header,
@@ -752,8 +761,4 @@ p {
 .dialog-primary {
   color: var(--accent-text);
   background: var(--accent-soft);
-}
-
-.dialog-output-options {
-  padding-top: 0;
 }

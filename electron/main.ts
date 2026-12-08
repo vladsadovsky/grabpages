@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url'
 import { existsSync } from 'node:fs'
 import { isCliInvocation, runCli } from './cli.js'
 import { closeActiveCrawl, registerIpcHandlers } from './ipc/registerIpcHandlers.js'
+import { IPC_CHANNELS } from '../shared/contracts/channels.js'
+import type { Appearance } from '../shared/contracts/crawl.js'
 
 const currentDir = dirname(fileURLToPath(import.meta.url))
 let mainWindow: BrowserWindow | null = null
@@ -122,16 +124,16 @@ function createApplicationMenu(): void {
   The PDF uses the title of the first captured page as document metadata. It does not prepend a synthetic GrabPages cover or table of contents. A small credit and crawl summary are added at the end.
 
   Content extraction semantics
-  • Full page faithfully prints the loaded site without replacing its DOM. This is the safest mode and the default.
-  • Auto clean tries main-content extraction, verifies a confidence threshold and minimum text length, and otherwise renders the page according to the fallback policy.
+  • Full page faithfully prints the loaded site without replacing its DOM.
+  • Auto clean is the default. It tries main-content extraction, verifies a confidence threshold and minimum text length, and otherwise renders the page according to the fallback policy.
   • Clean only rejects a page when extraction is uncertain; it never substitutes the full page.
   • Automatic strategy tries explicit main/article HTML first, then Mozilla Readability. Semantic or Readability can be forced when one site's markup is better handled by a specific strategy.
   • Link discovery always sees the original page. Extraction changes only the separate document used for PDF capture, so removed navigation does not hide discovered links.
-  • Confidence is a 0–1 structural heuristic, not a guarantee of semantic correctness. Semantic main/article evidence and the extracted-to-full-text ratio contribute to the score. Readability has a more conservative base score.
+  • Confidence is a 0–1 structural heuristic, not a guarantee of semantic correctness. The default is 0.60. Semantic main/article evidence and the extracted-to-full-text ratio contribute to the score. Readability has a more conservative base score.
   • Minimum content rejects likely shells, menus, or empty application screens. Raising it favors substantial articles. Raising confidence favors completeness over smaller reader documents.
   • Fallback prints the loaded full page only after extraction fails in Auto clean. Clean-only ignores fallback. Clearly identified authentication dialogs are removed before fallback so login prompts are less likely to appear in reader output.
   • Print stylesheet controls whether Chromium emulates print media. Sites without print rules are usually unchanged.
-  • Boilerplate removal compares structural signatures across crawled pages and removes only selectors repeated on enough pages, while protected main/article content is retained.
+  • Boilerplate cleanup removes explicit navigation landmarks plus narrow, link-heavy legacy table columns. Repeated structural signatures are also removed across crawled pages, including occurrences nested inside an otherwise valid main/article region.
   • Preserve controls keep or remove tables, images/figures/media, and code/preformatted blocks from extracted content.
 
   Practical guidance
@@ -179,6 +181,21 @@ function createApplicationMenu(): void {
       { role: 'copy' },
       { role: 'paste' },
       { role: 'selectAll' },
+      { type: 'separator' },
+      {
+        label: 'Preferences',
+        submenu: [
+          {
+            label: 'Appearance',
+            submenu: [
+              appearanceMenuItem('System', 'system'),
+              appearanceMenuItem('Light', 'light'),
+              appearanceMenuItem('Dark', 'dark'),
+              appearanceMenuItem('Sepia', 'sepia'),
+            ],
+          },
+        ],
+      },
     ] as MenuItemConstructorOptions[],
   }
   const appMenu: MenuItemConstructorOptions = {
@@ -204,4 +221,15 @@ function createApplicationMenu(): void {
     helpMenu,
   ]
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}
+
+function appearanceMenuItem(
+  label: string,
+  appearance: Appearance,
+): MenuItemConstructorOptions {
+  return {
+    label,
+    click: () =>
+      mainWindow?.webContents.send(IPC_CHANNELS.appearanceChange, appearance),
+  }
 }

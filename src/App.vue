@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useCrawlSession } from './composables/useCrawlSession'
 import { isSiteHomePageUrl } from '../shared/urlHelpers'
+import type { Appearance } from '../shared/contracts/crawl'
 
 const session = useCrawlSession()
 const {
@@ -33,8 +34,9 @@ const extractionDialog = ref<HTMLDialogElement>()
 const initialUrlFocused = ref(false)
 const excludeHomeTouched = ref(false)
 const openOutputAfterSave = ref(false)
-type Theme = 'system' | 'light' | 'dark' | 'sepia'
-const theme = ref<Theme>((localStorage.getItem('grabpages-theme') as Theme) || 'system')
+const theme = ref<Appearance>(
+  (localStorage.getItem('grabpages-theme') as Appearance) || 'system',
+)
 const scopeDraft = reactive({
   scope: options.value.scope,
   pathScope: options.value.pathScope,
@@ -76,6 +78,10 @@ const elapsed = computed(() => {
 })
 
 onBeforeUnmount(unsubscribe)
+const unsubscribeAppearance = window.grabpages.onAppearanceChange((appearance) => {
+  theme.value = appearance
+})
+onBeforeUnmount(unsubscribeAppearance)
 
 watch(
   () => pages.value.length,
@@ -240,16 +246,6 @@ async function buildPdf(): Promise<void> {
         </div>
       </div>
 
-      <label class="theme-control">
-        Appearance
-        <select v-model="theme">
-          <option value="system">System</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-          <option value="sepia">Sepia</option>
-        </select>
-      </label>
-
       <form class="settings" @submit.prevent="buildPdf">
         <label
           v-tooltip="'The first page to load. Links discovered from the full page are crawled according to the scope and depth settings.'"
@@ -349,12 +345,30 @@ async function buildPdf(): Promise<void> {
         </div>
 
         <label
+          class="confidence-control"
+          v-tooltip="'Higher values require stronger main-content evidence in Auto clean and create more full-page fallbacks.'"
+        >
+          <span>
+            Confidence level
+            <output>{{ Math.round(options.confidenceThreshold * 100) }}%</output>
+          </span>
+          <input
+            v-model.number="options.confidenceThreshold"
+            type="range"
+            min="0.1"
+            max="1"
+            step="0.05"
+            :disabled="isRunning || options.contentMode === 'full-page'"
+          />
+        </label>
+
+        <label
           v-tooltip="'Destination for the merged PDF. A JSON manifest is written alongside it for audit and diagnostics.'"
         >
           Output PDF
           <div class="path-control">
-            <input :value="outputPath" readonly placeholder="Choose a destination" />
-            <button type="button" @click="chooseOutput">Browse</button>
+            <input v-model="outputPath" placeholder="Choose or enter a destination" />
+            <button type="button" :disabled="isRunning" @click="chooseOutput">Browse</button>
           </div>
         </label>
 
@@ -577,28 +591,28 @@ async function buildPdf(): Promise<void> {
           </button>
         </header>
 
-        <div class="dialog-fields field-row">
-          <label
-            v-tooltip="'Sets the physical paper dimensions used when Chromium prints each source page.'"
-          >
-            Page size
-            <select v-model="pdfDraft.pageSize">
-              <option>A4</option>
-              <option>Letter</option>
-              <option>Legal</option>
-            </select>
-          </label>
-          <label
-            v-tooltip="'Rotates the page layout for wide content. Individual source pages may still use their own page breaks.'"
-          >
-            Orientation
-            <select v-model="pdfDraft.landscape">
-              <option :value="false">Portrait</option>
-              <option :value="true">Landscape</option>
-            </select>
-          </label>
-        </div>
-        <div class="dialog-fields dialog-output-options">
+        <div class="dialog-fields">
+          <div class="field-row">
+            <label
+              v-tooltip="'Sets the physical paper dimensions used when Chromium prints each source page.'"
+            >
+              Page size
+              <select v-model="pdfDraft.pageSize">
+                <option>A4</option>
+                <option>Letter</option>
+                <option>Legal</option>
+              </select>
+            </label>
+            <label
+              v-tooltip="'Rotates the page layout for wide content. Individual source pages may still use their own page breaks.'"
+            >
+              Orientation
+              <select v-model="pdfDraft.landscape">
+                <option :value="false">Portrait</option>
+                <option :value="true">Landscape</option>
+              </select>
+            </label>
+          </div>
           <label
             class="checkbox"
             v-tooltip="'After the PDF and manifest are written successfully, reveal the PDF in the system file manager.'"
@@ -648,7 +662,7 @@ async function buildPdf(): Promise<void> {
               <option value="auto-clean">Auto clean — extract when confidence is sufficient</option>
               <option value="clean-only">Clean only — fail the page when extraction is uncertain</option>
             </select>
-            <small>Full page is the safe default and does not modify page content.</small>
+            <small>Auto clean removes navigation and other boilerplate when confidence is sufficient.</small>
           </label>
 
           <label
@@ -742,8 +756,9 @@ async function buildPdf(): Promise<void> {
           </label>
 
           <p class="policy-note">
-            Link discovery always uses the original full DOM. These policies affect PDF
-            rendering only.
+            Link discovery always uses the original full DOM. Auto clean also removes explicit
+            navigation landmarks and narrow, link-heavy legacy table columns before extraction.
+            These policies affect PDF rendering only.
           </p>
         </div>
 
