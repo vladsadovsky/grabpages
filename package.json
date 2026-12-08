@@ -1,9 +1,9 @@
 {
   "name": "grabpages",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "private": true,
   "description": "Cross-platform website tree to PDF aggregator",
-  "author": "Vlad Sadovsky",
+  "author": "Vlad Sadovsky <vlads_work@outlook.com>",
   "main": "dist-electron/main.js",
   "type": "module",
   "scripts": {
