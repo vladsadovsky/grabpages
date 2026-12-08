@@ -38,7 +38,7 @@ npx electron . \
 
 Use `npx electron . --help` for the complete option list.
 
-## M0-M4 scope
+## Overview of features
 
 - Isolated Chromium crawl browser
 - Exact-host and registrable-domain scope
