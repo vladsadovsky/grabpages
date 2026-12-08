@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useCrawlSession } from './composables/useCrawlSession'
+import { isSiteHomePageUrl } from '../shared/urlHelpers'
 
 const session = useCrawlSession()
 const {
@@ -30,16 +31,22 @@ const scopeDialog = ref<HTMLDialogElement>()
 const pdfDialog = ref<HTMLDialogElement>()
 const extractionDialog = ref<HTMLDialogElement>()
 const initialUrlFocused = ref(false)
+const excludeHomeTouched = ref(false)
+const openOutputAfterSave = ref(false)
+type Theme = 'system' | 'light' | 'dark' | 'sepia'
+const theme = ref<Theme>((localStorage.getItem('grabpages-theme') as Theme) || 'system')
 const scopeDraft = reactive({
   scope: options.value.scope,
   pathScope: options.value.pathScope,
   excludeHome: options.value.excludeHome,
+  excludeCommonPages: options.value.excludeCommonPages,
   order: options.value.order,
   respectRobots: options.value.respectRobots,
 })
 const pdfDraft = reactive({
   pageSize: options.value.pageSize,
   landscape: options.value.landscape,
+  openOutputAfterSave: openOutputAfterSave.value,
 })
 const extractionDraft = reactive({
   contentMode: options.value.contentMode,
@@ -80,6 +87,25 @@ watch(
   },
 )
 
+watch(
+  () => options.value.url,
+  (url) => {
+    if (!excludeHomeTouched.value) {
+      options.value.excludeHome = !isSiteHomePageUrl(url)
+    }
+  },
+  { flush: 'sync' },
+)
+
+watch(
+  theme,
+  (value) => {
+    document.documentElement.dataset.theme = value
+    localStorage.setItem('grabpages-theme', value)
+  },
+  { immediate: true },
+)
+
 watch(phase, async () => {
   await nextTick()
   if (workspace.value && (phase.value === 'assembling' || phase.value === 'writing')) {
@@ -98,6 +124,7 @@ function openScopeDialog(): void {
   scopeDraft.scope = options.value.scope
   scopeDraft.pathScope = options.value.pathScope
   scopeDraft.excludeHome = options.value.excludeHome
+  scopeDraft.excludeCommonPages = options.value.excludeCommonPages
   scopeDraft.order = options.value.order
   scopeDraft.respectRobots = options.value.respectRobots
   scopeDialog.value?.showModal()
@@ -107,6 +134,7 @@ function applyScope(): void {
   options.value.scope = scopeDraft.scope
   options.value.pathScope = scopeDraft.pathScope
   options.value.excludeHome = scopeDraft.excludeHome
+  options.value.excludeCommonPages = scopeDraft.excludeCommonPages
   options.value.order = scopeDraft.order
   options.value.respectRobots = scopeDraft.respectRobots
   scopeDialog.value?.close()
@@ -115,12 +143,14 @@ function applyScope(): void {
 function openPdfDialog(): void {
   pdfDraft.pageSize = options.value.pageSize
   pdfDraft.landscape = options.value.landscape
+  pdfDraft.openOutputAfterSave = openOutputAfterSave.value
   pdfDialog.value?.showModal()
 }
 
 function applyPdfSettings(): void {
   options.value.pageSize = pdfDraft.pageSize
   options.value.landscape = pdfDraft.landscape
+  openOutputAfterSave.value = pdfDraft.openOutputAfterSave
   pdfDialog.value?.close()
 }
 
@@ -161,7 +191,9 @@ const scopeSummary = computed(() => {
       : options.value.order === 'depth-first'
         ? 'depth first'
         : 'DOM order'
-  return `${domain} · ${path} · ${order}${options.value.excludeHome ? ' · no home' : ''}`
+  return `${domain} · ${path} · ${order}${options.value.excludeHome ? ' · no home' : ''}${
+    options.value.excludeCommonPages ? ' · no utility pages' : ''
+  }`
 })
 
 const pdfSummary = computed(
@@ -175,6 +207,26 @@ const extractionSummary = computed(() => {
     options.value.fallbackToFullPage ? 'full-page fallback' : 'no fallback'
   }`
 })
+
+const statusDetail = computed(() => {
+  if (isRunning.value) {
+    if (progress.value.total) {
+      return `${progress.value.completed} / ${progress.value.total}`
+    }
+    return `${pages.value.length} discovered`
+  }
+  if (result.value) {
+    return `${result.value.pdfPageCount} PDF pages`
+  }
+  return 'Waiting for a crawl'
+})
+
+async function buildPdf(): Promise<void> {
+  await start()
+  if (openOutputAfterSave.value && result.value?.outputPath) {
+    await window.grabpages.openOutputFolder(result.value.outputPath)
+  }
+}
 </script>
 
 <template>
@@ -188,7 +240,17 @@ const extractionSummary = computed(() => {
         </div>
       </div>
 
-      <form class="settings" @submit.prevent="start">
+      <label class="theme-control">
+        Appearance
+        <select v-model="theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+          <option value="sepia">Sepia</option>
+        </select>
+      </label>
+
+      <form class="settings" @submit.prevent="buildPdf">
         <label
           v-tooltip="'The first page to load. Links discovered from the full page are crawled according to the scope and depth settings.'"
         >
@@ -321,8 +383,8 @@ const extractionSummary = computed(() => {
     <section ref="workspace" class="workspace">
       <header class="workspace-header">
         <div>
-          <p class="eyebrow">{{ phaseLabel }}</p>
           <h2>{{ isRunning ? 'Building document' : 'Crawl manifest' }}</h2>
+          <p class="header-status">{{ phaseLabel }}</p>
         </div>
         <div class="summary">
           <span>{{ completed }} complete</span>
@@ -330,28 +392,6 @@ const extractionSummary = computed(() => {
           <span v-if="result">{{ result.pdfPageCount }} PDF pages</span>
         </div>
       </header>
-
-      <div v-if="isRunning" class="activity">
-        <div class="activity-copy">
-          <span>{{ progress.message }}</span>
-          <span class="activity-time">{{ elapsed }}</span>
-        </div>
-        <div
-          class="progress-track"
-          :class="{ indeterminate: !progress.determinate }"
-          role="progressbar"
-          :aria-valuenow="progressPercent"
-          aria-label="Crawl progress"
-        >
-          <span :style="{ width: progressPercent === undefined ? '35%' : `${progressPercent}%` }" />
-        </div>
-        <small v-if="phase === 'crawling' || phase === 'rendering'">
-          {{ pages.length }} pages discovered · limit {{ options.maxPages }}
-        </small>
-        <small v-else-if="progress.total">
-          {{ progress.completed }} / {{ progress.total }}
-        </small>
-      </div>
 
       <div v-if="error" class="message error">{{ error }}</div>
       <div v-if="notice" class="message warning">{{ notice }}</div>
@@ -395,6 +435,35 @@ const extractionSummary = computed(() => {
         </article>
       </div>
     </section>
+
+    <footer class="status-bar" aria-live="polite">
+      <span class="status-phase">
+        <span class="status-indicator" :class="{ active: isRunning }" />
+        {{ phaseLabel }}
+      </span>
+      <span class="status-message">{{ isRunning ? progress.message : statusDetail }}</span>
+      <div
+        class="progress-track"
+        :class="{ indeterminate: isRunning && !progress.determinate }"
+        role="progressbar"
+        :aria-valuenow="progressPercent"
+        aria-label="Crawl progress"
+      >
+        <span
+          :style="{
+            width: isRunning
+              ? progressPercent === undefined
+                ? '35%'
+                : `${progressPercent}%`
+              : result
+                ? '100%'
+                : '0%',
+          }"
+        />
+      </div>
+      <span class="status-elapsed">{{ elapsed }}</span>
+      <span class="status-detail">{{ statusDetail }}</span>
+    </footer>
 
     <dialog ref="scopeDialog" class="settings-dialog" @click.self="scopeDialog?.close()">
       <form method="dialog" @submit.prevent="applyScope">
@@ -450,8 +519,27 @@ const extractionSummary = computed(() => {
             class="checkbox"
             v-tooltip="'Skips common site-root documents such as / and /index.php while keeping other links eligible.'"
           >
-            <input v-model="scopeDraft.excludeHome" type="checkbox" />
+            <input
+              v-model="scopeDraft.excludeHome"
+              type="checkbox"
+              @change="excludeHomeTouched = true"
+            />
             Exclude the site's home page
+            <small>
+              Enabled automatically for section URLs and disabled when the start URL is the home page.
+            </small>
+          </label>
+
+          <label
+            class="checkbox"
+            v-tooltip="'Cautiously skips links whose final path segment is a high-confidence utility page such as about-us, contact, login, privacy-policy, or terms.'"
+          >
+            <input v-model="scopeDraft.excludeCommonPages" type="checkbox" />
+            Exclude common utility pages
+            <small>
+              Uses only exact, high-confidence page names; documentation paths containing words like
+              “about” remain eligible.
+            </small>
           </label>
 
           <label
@@ -508,6 +596,15 @@ const extractionSummary = computed(() => {
               <option :value="false">Portrait</option>
               <option :value="true">Landscape</option>
             </select>
+          </label>
+        </div>
+        <div class="dialog-fields dialog-output-options">
+          <label
+            class="checkbox"
+            v-tooltip="'After the PDF and manifest are written successfully, reveal the PDF in the system file manager.'"
+          >
+            <input v-model="pdfDraft.openOutputAfterSave" type="checkbox" />
+            Open the PDF folder after writing
           </label>
         </div>
 

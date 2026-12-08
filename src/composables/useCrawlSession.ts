@@ -6,6 +6,7 @@ export function useCrawlSession() {
   const options = ref<CrawlOptions>({
     ...defaultCrawlOptions,
     url: 'https://example.com',
+    excludeHome: false,
   })
   const pages = ref<CrawlPage[]>([])
   const phase = ref<
@@ -53,7 +54,7 @@ export function useCrawlSession() {
   })
 
   async function chooseOutput(): Promise<void> {
-    const selected = await window.grabpages.chooseOutputPath()
+    const selected = await window.grabpages.chooseOutputPath(options.value.url)
     if (selected) {
       outputPath.value = selected
     }

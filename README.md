@@ -32,6 +32,7 @@ npx electron . \
   --order breadth-first \
   --path-scope start-directory \
   --exclude-home \
+  --exclude-common \
   --output ./example.pdf \
   --silent
 ```
@@ -49,7 +50,9 @@ Use `npx electron . --help` for the complete option list.
 - Per-page PDF generation and ordered PDF merge
 - GUI progress/cancellation
 - Silent CLI mode
-- Start-directory and exclude-home controls
+- URL-aware exclude-home and cautious common-page filtering
+- URL-derived default PDF names and optional folder reveal
+- Light, dark, sepia, and system color themes
 - Independent scrolling and crawl activity reporting
 - Large-crawl confirmation and page-limit warnings
 - Single-navigation page capture

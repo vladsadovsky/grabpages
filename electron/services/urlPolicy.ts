@@ -1,5 +1,6 @@
 import { getDomain } from 'tldts'
 import type { PathScope, ScopeMode } from '../../shared/contracts/crawl.js'
+import { isSiteHomePageUrl } from '../../shared/urlHelpers.js'
 
 const DISALLOWED_PROTOCOLS = new Set(['file:', 'data:', 'mailto:', 'tel:', 'javascript:'])
 
@@ -65,18 +66,7 @@ export function isUrlAllowedByPathPolicy(
   excludeHome: boolean,
 ): boolean {
   const candidateUrl = new URL(candidate)
-  const normalizedPath = candidateUrl.pathname.toLowerCase()
-  const homeDocuments = new Set([
-    '/',
-    '/index.html',
-    '/index.htm',
-    '/index.php',
-    '/default.html',
-    '/default.htm',
-    '/default.php',
-    '/default.aspx',
-  ])
-  if (excludeHome && homeDocuments.has(normalizedPath)) {
+  if (excludeHome && isSiteHomePageUrl(candidate)) {
     return false
   }
   if (pathScope === 'all') {

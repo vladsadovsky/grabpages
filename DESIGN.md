@@ -62,7 +62,8 @@ The GUI and CLI accept:
 | Traversal | Breadth-first | BFS, DFS, or DOM order |
 | Scope | Exact host | Exact host or registrable domain |
 | Path scope | Any path | Any path or start URL directory |
-| Exclude home page | No | Boolean |
+| Exclude home page | Auto (off for a home-page start URL) | Boolean |
+| Exclude common utility pages | No | Boolean |
 | Maximum pages | 100 | 1-10,000 |
 | Page timeout | 30 seconds | 1-300 seconds |
 | Quiet/network wait | 250 ms | 0-30,000 ms |

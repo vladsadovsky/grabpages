@@ -2,6 +2,7 @@ import { app } from 'electron'
 import { resolve } from 'node:path'
 import type { CrawlOptions, CrawlResult, CrawlEvent } from '../shared/contracts/crawl.js'
 import { crawlOptionsSchema, defaultCrawlOptions } from '../shared/contracts/crawl.js'
+import { isSiteHomePageUrl } from '../shared/urlHelpers.js'
 import { CrawlCancelledError, CrawlOrchestrator } from './services/crawlOrchestrator.js'
 import { ChromiumPageAdapter } from './services/chromiumPageAdapter.js'
 
@@ -15,7 +16,9 @@ Options:
   --order breadth-first|depth-first|dom-order
   --scope exact-host|domain
   --path-scope all|start-directory
-  --exclude-home
+  --exclude-home                       Always exclude site-root documents
+  --include-home                       Always include site-root documents
+  --exclude-common                     Exclude high-confidence utility pages
   --max-pages <number>
   --timeout <seconds>
   --quiet-ms <milliseconds>
@@ -107,7 +110,8 @@ function parseArguments(argv: string[]): CliInvocation {
   let json = false
   let landscape: boolean = defaultCrawlOptions.landscape
   let respectRobots: boolean = defaultCrawlOptions.respectRobots
-  let excludeHome = false
+  let excludeHome: boolean | undefined
+  let excludeCommonPages = false
   let honorPrintStyles: boolean = defaultCrawlOptions.honorPrintStyles
   let removeRepeatedBoilerplate: boolean = defaultCrawlOptions.removeRepeatedBoilerplate
   let preserveTables: boolean = defaultCrawlOptions.preserveTables
@@ -139,6 +143,14 @@ function parseArguments(argv: string[]): CliInvocation {
     }
     if (argument === '--exclude-home') {
       excludeHome = true
+      continue
+    }
+    if (argument === '--include-home') {
+      excludeHome = false
+      continue
+    }
+    if (argument === '--exclude-common') {
+      excludeCommonPages = true
       continue
     }
     if (argument === '--screen-css') {
@@ -191,7 +203,8 @@ function parseArguments(argv: string[]): CliInvocation {
     order: values.get('--order') ?? defaultCrawlOptions.order,
     scope: values.get('--scope') ?? defaultCrawlOptions.scope,
     pathScope: values.get('--path-scope') ?? defaultCrawlOptions.pathScope,
-    excludeHome,
+    excludeHome: excludeHome ?? !isSiteHomePageUrl(url),
+    excludeCommonPages,
     maxPages: numberOption(values, '--max-pages', defaultCrawlOptions.maxPages),
     timeoutSeconds: numberOption(
       values,

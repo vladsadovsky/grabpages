@@ -1,7 +1,8 @@
-import { BrowserWindow, dialog, ipcMain, type SaveDialogOptions } from 'electron'
+import { BrowserWindow, dialog, ipcMain, shell, type SaveDialogOptions } from 'electron'
 import { IPC_CHANNELS } from '../../shared/contracts/channels.js'
 import { crawlOptionsSchema } from '../../shared/contracts/crawl.js'
 import type { CrawlOptions } from '../../shared/contracts/crawl.js'
+import { suggestPdfFilename } from '../../shared/urlHelpers.js'
 import { CrawlOrchestrator } from '../services/crawlOrchestrator.js'
 import { ChromiumPageAdapter } from '../services/chromiumPageAdapter.js'
 
@@ -9,10 +10,13 @@ let activeOrchestrator: CrawlOrchestrator | undefined
 let activeAdapter: ChromiumPageAdapter | undefined
 
 export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): void {
-  ipcMain.handle(IPC_CHANNELS.chooseOutputPath, async () => {
+  ipcMain.handle(IPC_CHANNELS.chooseOutputPath, async (event, rawUrl: unknown) => {
+    if (event.sender !== getMainWindow()?.webContents) {
+      throw new Error('IPC request came from an untrusted sender.')
+    }
     const options: SaveDialogOptions = {
       title: 'Save aggregated PDF',
-      defaultPath: 'grabpages.pdf',
+      defaultPath: suggestPdfFilename(typeof rawUrl === 'string' ? rawUrl : ''),
       filters: [{ name: 'PDF document', extensions: ['pdf'] }],
     }
     const mainWindow = getMainWindow()
@@ -20,6 +24,16 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
       ? await dialog.showSaveDialog(mainWindow, options)
       : await dialog.showSaveDialog(options)
     return result.canceled ? undefined : result.filePath
+  })
+
+  ipcMain.handle(IPC_CHANNELS.openOutputFolder, async (event, rawPath: unknown) => {
+    if (event.sender !== getMainWindow()?.webContents) {
+      throw new Error('IPC request came from an untrusted sender.')
+    }
+    if (typeof rawPath !== 'string' || !rawPath.trim()) {
+      throw new Error('Choose a PDF output path before opening its folder.')
+    }
+    shell.showItemInFolder(rawPath)
   })
 
   ipcMain.handle(

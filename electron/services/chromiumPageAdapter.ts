@@ -227,6 +227,58 @@ export class ChromiumPageAdapter implements PageAdapter {
         const options = ${JSON.stringify(options)}
         const repeatedSelectors = ${JSON.stringify(selectors)}
         const originalTitle = document.title
+        const visible = node => {
+          const style = getComputedStyle(node)
+          const rect = node.getBoundingClientRect()
+          return style.display !== 'none' &&
+            style.visibility !== 'hidden' &&
+            Number(style.opacity) > 0 &&
+            (rect.width > 0 || rect.height > 0)
+        }
+        const authenticationTerms = /\\b(log[ -]?in|sign[ -]?in|username|password|authentication|member[ -]?login)\\b/i
+        const authenticationRoots = new Map()
+        for (const password of document.querySelectorAll('input[type="password"]')) {
+          if (!visible(password)) continue
+          let candidate = password.closest(
+            '[role="dialog"], dialog, [aria-modal="true"], [class*="modal"], [class*="login"], [id*="login"]'
+          )
+          if (!candidate) {
+            candidate = password.parentElement
+            for (let depth = 0; candidate && depth < 5; depth += 1) {
+              const text = (candidate.innerText || '').trim()
+              const style = getComputedStyle(candidate)
+              if (text.length <= 2400 &&
+                  authenticationTerms.test(text) &&
+                  (['fixed', 'absolute'].includes(style.position) ||
+                   /\\b(card|panel|dialog|modal|login|auth)\\b/i.test(candidate.className + ' ' + candidate.id) ||
+                   depth >= 3)) {
+                break
+              }
+              candidate = candidate.parentElement
+            }
+          }
+          if (candidate && candidate !== document.body && candidate !== document.documentElement) {
+            authenticationRoots.set(candidate, true)
+          }
+        }
+        let authenticationRemoved = 0
+        for (const root of authenticationRoots.keys()) {
+          const text = (root.innerText || '').trim()
+          if (text.length <= 3000 && authenticationTerms.test(text) && /password/i.test(text)) {
+            root.remove()
+            authenticationRemoved += 1
+          }
+        }
+        if (authenticationRemoved) {
+          document.querySelectorAll(
+            '[class*="backdrop"], [id*="backdrop"], [class*="overlay"], [id*="overlay"]'
+          ).forEach(node => {
+            if (visible(node) && ['fixed', 'absolute'].includes(getComputedStyle(node).position)) {
+              node.remove()
+            }
+          })
+          document.body.style.removeProperty('overflow')
+        }
         const totalText = (document.body.innerText || '').replace(/\\\\s+/g, ' ').trim().length
         const working = document.cloneNode(true)
 
@@ -246,10 +298,6 @@ export class ChromiumPageAdapter implements PageAdapter {
           working.querySelectorAll('pre, code').forEach(node => node.remove())
         }
 
-        const visible = node => {
-          const style = getComputedStyle(node)
-          return style.display !== 'none' && style.visibility !== 'hidden'
-        }
         const semanticCandidates = Array.from(
           working.querySelectorAll('main, [role="main"], article')
         ).filter(visible)
@@ -294,6 +342,7 @@ export class ChromiumPageAdapter implements PageAdapter {
           return {
             applied: false,
             confidence,
+            authenticationRemoved: authenticationRemoved > 0,
             reason: text.length < options.minimumContentLength
               ? 'Extracted content is too short (' + text.length + ' characters)'
               : 'Extraction confidence ' + confidence.toFixed(2) + ' is below ' + options.confidenceThreshold.toFixed(2)
@@ -327,16 +376,32 @@ export class ChromiumPageAdapter implements PageAdapter {
         return {
           applied: true,
           confidence,
-          reason: strategy + ': ' + text.length + ' characters'
+          authenticationRemoved: authenticationRemoved > 0,
+          reason: strategy + ': ' + text.length + ' characters' +
+            (authenticationRemoved ? '; removed authentication overlay' : '')
         }
       })()`,
       true,
-    ) as { applied: boolean; confidence: number; reason: string }
+    ) as {
+      applied: boolean
+      confidence: number
+      reason: string
+      authenticationRemoved?: boolean
+    }
 
     if (result.applied) {
       return { mode: 'clean', confidence: result.confidence, reason: result.reason }
     }
-    if (options.contentMode !== 'clean-only' && options.fallbackToFullPage) {
+    if (
+      options.contentMode !== 'clean-only' &&
+      (options.fallbackToFullPage || result.authenticationRemoved)
+    ) {
+      if (result.authenticationRemoved) {
+        return {
+          mode: 'fallback',
+          reason: `Authentication overlay removed; ${result.reason}`,
+        }
+      }
       return { mode: 'fallback', reason: result.reason }
     }
     throw new Error(result.reason)

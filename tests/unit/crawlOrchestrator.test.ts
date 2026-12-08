@@ -74,6 +74,7 @@ const baseOptions: CrawlOptions = {
   respectRobots: false,
   pathScope: 'all',
   excludeHome: false,
+  excludeCommonPages: false,
   pageSize: 'A4',
   landscape: false,
   contentMode: 'full-page',
@@ -105,5 +106,36 @@ describe('CrawlOrchestrator', () => {
     const orchestrator = new CrawlOrchestrator(new FixtureAdapter())
     const result = await orchestrator.run({ ...baseOptions, depth: 0 })
     expect(result.manifest.pages.map((page) => page.title)).toEqual(['A'])
+  })
+
+  it('can exclude high-confidence common utility pages', async () => {
+    class UtilityAdapter extends FixtureAdapter {
+      async inspect(url: string): Promise<LoadedPage> {
+        if (url === 'https://example.com/a') {
+          return {
+            ...graph[url],
+            links: ['/contact-us', '/b'],
+          }
+        }
+        return graph[url] ?? {
+          requestedUrl: url,
+          finalUrl: url,
+          title: 'Contact',
+          contentType: 'text/html',
+          links: [],
+          boilerplateSignatures: [],
+        }
+      }
+    }
+    const orchestrator = new CrawlOrchestrator(new UtilityAdapter())
+    const result = await orchestrator.run({
+      ...baseOptions,
+      depth: 1,
+      excludeCommonPages: true,
+    })
+    expect(result.manifest.pages.map((page) => page.requestedUrl)).toEqual([
+      'https://example.com/a',
+      'https://example.com/b',
+    ])
   })
 })

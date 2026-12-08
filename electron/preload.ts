@@ -3,7 +3,10 @@ import { IPC_CHANNELS } from '../shared/contracts/channels.js'
 import type { CrawlEvent, CrawlOptions, GuiApi } from '../shared/contracts/crawl.js'
 
 const api: GuiApi = {
-  chooseOutputPath: () => ipcRenderer.invoke(IPC_CHANNELS.chooseOutputPath),
+  chooseOutputPath: (url?: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.chooseOutputPath, url),
+  openOutputFolder: (path: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.openOutputFolder, path),
   startCrawl: (options: CrawlOptions, outputPath: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.startCrawl, options, outputPath),
   cancelCrawl: () => ipcRenderer.invoke(IPC_CHANNELS.cancelCrawl),

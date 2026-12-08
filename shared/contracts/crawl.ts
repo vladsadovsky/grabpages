@@ -14,6 +14,7 @@ export const crawlOptionsSchema = z.object({
   scope: scopeModeSchema,
   pathScope: pathScopeSchema,
   excludeHome: z.boolean(),
+  excludeCommonPages: z.boolean(),
   maxPages: z.number().int().min(1).max(10_000),
   timeoutSeconds: z.number().min(1).max(300),
   quietMilliseconds: z.number().int().min(0).max(30_000),
@@ -38,7 +39,8 @@ export const defaultCrawlOptions = {
   order: 'breadth-first',
   scope: 'exact-host',
   pathScope: 'all',
-  excludeHome: false,
+  excludeHome: true,
+  excludeCommonPages: false,
   maxPages: 100,
   timeoutSeconds: 30,
   quietMilliseconds: 250,
@@ -126,7 +128,8 @@ export interface CrawlResult {
 }
 
 export interface GuiApi {
-  chooseOutputPath: () => Promise<string | undefined>
+  chooseOutputPath: (url?: string) => Promise<string | undefined>
+  openOutputFolder: (path: string) => Promise<void>
   startCrawl: (options: CrawlOptions, outputPath: string) => Promise<CrawlResult>
   cancelCrawl: () => Promise<void>
   onCrawlEvent: (listener: (event: CrawlEvent) => void) => () => void
