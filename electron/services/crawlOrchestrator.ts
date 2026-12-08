@@ -1,0 +1,446 @@
+import type {
+  CrawlEvent,
+  CrawlManifest,
+  CrawlOptions,
+  CrawlPage,
+  CrawlResult,
+} from '../../shared/contracts/crawl.js'
+import { crawlOptionsSchema } from '../../shared/contracts/crawl.js'
+import type { PageAdapter, BoilerplateSignature, RenderedPage } from './pageAdapter.js'
+import { canonicalizeUrl, isUrlAllowedByPathPolicy, isUrlInScope } from './urlPolicy.js'
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
+import { writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
+import { mkdir } from 'node:fs/promises'
+import { NoPagesRenderedError, OutputWriteError, PdfAssemblyError } from './errors.js'
+
+interface FrontierPage {
+  requestedUrl: string
+  depth: number
+  parentUrl?: string
+}
+
+export class CrawlCancelledError extends Error {
+  constructor() {
+    super('Crawl cancelled')
+    this.name = 'CrawlCancelledError'
+  }
+}
+
+export class CrawlOrchestrator {
+  private abortController?: AbortController
+  private onEvent: (event: CrawlEvent) => void
+  private readonly adapter: PageAdapter
+
+  constructor(
+    adapter: PageAdapter,
+    onEvent: (event: CrawlEvent) => void = () => undefined,
+  ) {
+    this.adapter = adapter
+    this.onEvent = onEvent
+  }
+
+  cancel(): void {
+    this.abortController?.abort(new CrawlCancelledError())
+  }
+
+  async run(options: CrawlOptions, outputPath?: string, manifestPath?: string): Promise<CrawlResult> {
+    const parsed = crawlOptionsSchema.safeParse(options)
+    if (!parsed.success) {
+      throw new Error(parsed.error.issues.map((issue) => issue.message).join('; '))
+    }
+
+    const canonicalStart = canonicalizeUrl(parsed.data.url)
+    if (!canonicalStart) {
+      throw new Error('The start URL must be an absolute HTTP or HTTPS URL.')
+    }
+
+    this.abortController = new AbortController()
+    const signal = this.abortController.signal
+    const manifest: CrawlManifest = {
+      schemaVersion: 1,
+      startedAt: new Date().toISOString(),
+      options: parsed.data,
+      pages: [],
+      cancelled: false,
+    }
+    const frontier: FrontierPage[] = [{ requestedUrl: canonicalStart, depth: 0 }]
+    const queued = new Set([canonicalStart])
+    const finalPages = new Set<string>()
+    const renderedPdfs = new Map<string, RenderedPage>()
+    const pageBoilerplate = new Map<string, BoilerplateSignature[]>()
+    let scopeRoot: string | undefined
+
+    this.onEvent({
+      type: 'phase',
+      phase: 'crawling',
+      message: 'Discovering linked pages',
+    })
+    while (frontier.length > 0 && manifest.pages.length < parsed.data.maxPages) {
+      this.throwIfCancelled(signal)
+      const current = frontier.shift()
+      if (!current) {
+        break
+      }
+
+      const page: CrawlPage = {
+        index: manifest.pages.length + 1,
+        requestedUrl: current.requestedUrl,
+        depth: current.depth,
+        parentUrl: current.parentUrl,
+        status: 'loading',
+      }
+      manifest.pages.push(page)
+      this.emitPage(page)
+      this.emitProgress(
+        'crawling',
+        manifest.pages.length,
+        parsed.data.maxPages,
+        `Crawling page ${manifest.pages.length} of up to ${parsed.data.maxPages}`,
+        false,
+      )
+
+      try {
+        const loaded = await this.adapter.inspect(current.requestedUrl, parsed.data, signal)
+        page.finalUrl = canonicalizeUrl(loaded.finalUrl) ?? loaded.finalUrl
+        page.title = loaded.title
+        pageBoilerplate.set(page.finalUrl, loaded.boilerplateSignatures)
+
+        if (!scopeRoot) {
+          scopeRoot = page.finalUrl
+        }
+
+        if (finalPages.has(page.finalUrl)) {
+          page.status = 'skipped'
+          page.skipReason = 'redirect-duplicate'
+          this.emitPage(page)
+          continue
+        }
+        finalPages.add(page.finalUrl)
+
+        if (loaded.contentType.toLowerCase().split(';', 1)[0]?.trim() !== 'text/html') {
+          page.status = 'skipped'
+          page.skipReason = 'not-html'
+          this.emitPage(page)
+          continue
+        }
+
+        if (parsed.data.contentMode === 'full-page') {
+          await this.capturePage(
+            page,
+            parsed.data,
+            renderedPdfs,
+            signal,
+            parsed.data.maxPages,
+          )
+        } else {
+          page.status = 'complete'
+          this.emitPage(page)
+        }
+
+        if (current.depth >= parsed.data.depth) {
+          continue
+        }
+
+        const children: FrontierPage[] = []
+        for (const rawLink of loaded.links) {
+          const link = canonicalizeUrl(rawLink, page.finalUrl)
+          if (
+            !link ||
+            queued.has(link) ||
+            finalPages.has(link) ||
+            !isUrlInScope(link, scopeRoot, parsed.data.scope) ||
+            !isUrlAllowedByPathPolicy(
+              link,
+              scopeRoot,
+              parsed.data.pathScope,
+              parsed.data.excludeHome,
+            )
+          ) {
+            continue
+          }
+          queued.add(link)
+          children.push({
+            requestedUrl: link,
+            depth: current.depth + 1,
+            parentUrl: page.finalUrl,
+          })
+          if (manifest.pages.length + frontier.length + children.length >= parsed.data.maxPages) {
+            break
+          }
+        }
+
+        if (parsed.data.order === 'breadth-first') {
+          frontier.push(...children)
+        } else {
+          frontier.unshift(...children)
+        }
+      } catch (error) {
+        if (signal.aborted) {
+          throw new CrawlCancelledError()
+        }
+        page.status = 'failed'
+        page.error = this.errorMessage(error)
+        this.emitPage(page)
+      }
+    }
+
+    let successful = manifest.pages.filter((page) => page.status === 'complete')
+    if (successful.length === 0) {
+      manifest.finishedAt = new Date().toISOString()
+      throw new Error('No HTML pages were successfully crawled.')
+    }
+
+    if (parsed.data.contentMode !== 'full-page') {
+      const repeatedSelectors = this.findRepeatedBoilerplateSelectors(
+        pageBoilerplate,
+        successful,
+      )
+      if (parsed.data.removeRepeatedBoilerplate) {
+        this.onEvent({
+          type: 'message',
+          message: `Detected ${repeatedSelectors.length} repeated site elements for clean-content extraction.`,
+        })
+      }
+      for (const [position, page] of successful.entries()) {
+        await this.capturePage(
+          page,
+          parsed.data,
+          renderedPdfs,
+          signal,
+          successful.length,
+          repeatedSelectors,
+          position + 1,
+        )
+      }
+      successful = manifest.pages.filter((page) => page.status === 'complete')
+    }
+
+    const outputDocument = await PDFDocument.create()
+    this.onEvent({
+      type: 'phase',
+      phase: 'assembling',
+      message: 'Assembling captured pages',
+    })
+    let renderedPages = 0
+
+    await this.addIndexPage(outputDocument, manifest, successful.length)
+
+    for (const [position, page] of successful.entries()) {
+      this.throwIfCancelled(signal)
+      this.emitProgress(
+        'assembling',
+        position + 1,
+        successful.length,
+        `Adding ${page.title || page.finalUrl} to the PDF`,
+        true,
+      )
+      try {
+        const rendered = renderedPdfs.get(page.finalUrl ?? '')
+        if (!rendered) {
+          throw new Error('Captured PDF is missing.')
+        }
+        const source = await PDFDocument.load(rendered.pdf)
+        const copiedPages = await outputDocument.copyPages(source, source.getPageIndices())
+        copiedPages.forEach((copied) => outputDocument.addPage(copied))
+        page.pdfPageCount = copiedPages.length
+        renderedPages += copiedPages.length
+      } catch (error) {
+        if (signal.aborted) {
+          throw new CrawlCancelledError()
+        }
+        page.status = 'failed'
+        page.error = this.errorMessage(error)
+      }
+      this.emitPage(page)
+    }
+
+    if (renderedPages === 0) {
+      throw new NoPagesRenderedError()
+    }
+
+    let outputBytes: Uint8Array
+    this.onEvent({
+      type: 'phase',
+      phase: 'writing',
+      message: 'Writing the aggregated PDF',
+    })
+    this.emitProgress('writing', 0, 1, 'Saving PDF structure…', false)
+    try {
+      outputBytes = await outputDocument.save()
+    } catch (error) {
+      throw new PdfAssemblyError('Could not assemble the final PDF.', { cause: error })
+    }
+    if (outputPath) {
+      try {
+        await this.writeOutput(outputPath, outputBytes)
+        this.emitProgress('writing', 1, 1, 'PDF written to disk', true)
+      } catch (error) {
+        throw new OutputWriteError(`Could not write ${outputPath}.`, { cause: error })
+      }
+    }
+    manifest.finishedAt = new Date().toISOString()
+    if (manifestPath) {
+      try {
+        await this.writeOutput(manifestPath, Buffer.from(JSON.stringify(manifest, null, 2)))
+      } catch (error) {
+        throw new OutputWriteError(`Could not write ${manifestPath}.`, { cause: error })
+      }
+    }
+
+    if (manifest.pages.length >= parsed.data.maxPages && frontier.length > 0) {
+      this.onEvent({
+        type: 'message',
+        message: `Page limit reached at ${parsed.data.maxPages}. Unvisited links were not crawled.`,
+      })
+    }
+    this.onEvent({ type: 'phase', phase: 'complete' })
+    return {
+      manifest,
+      outputPath,
+      manifestPath,
+      pdfPageCount: outputDocument.getPageCount(),
+    }
+  }
+
+  private async addIndexPage(
+    document: PDFDocument,
+    manifest: CrawlManifest,
+    successfulPageCount: number,
+  ): Promise<void> {
+    const size: [number, number] =
+      manifest.options.pageSize === 'A4'
+        ? [595.28, 841.89]
+        : manifest.options.pageSize === 'Letter'
+          ? [612, 792]
+          : [612, 1008]
+    const page = document.addPage(manifest.options.landscape ? [size[1], size[0]] : size)
+    const bold = await document.embedFont(StandardFonts.HelveticaBold)
+    const regular = await document.embedFont(StandardFonts.Helvetica)
+    const { height } = page.getSize()
+    const width = page.getSize().width
+    page.drawText('GrabPages', {
+      x: 48,
+      y: height - 70,
+      size: 28,
+      font: bold,
+      color: rgb(0.08, 0.2, 0.36),
+    })
+    page.drawText(manifest.options.url, {
+      x: 48,
+      y: height - 98,
+      size: 10,
+      font: regular,
+      maxWidth: width - 96,
+    })
+    page.drawText(
+      `${successfulPageCount} pages · ${manifest.options.order} · depth ${manifest.options.depth}`,
+      { x: 48, y: height - 124, size: 10, font: regular },
+    )
+    manifest.pages
+      .filter((entry) => entry.status === 'complete' || entry.status === 'rendering')
+      .slice(0, 34)
+      .forEach((entry, index) => {
+        page.drawText(`${entry.index}. ${entry.title || entry.finalUrl || entry.requestedUrl}`, {
+          x: 48,
+          y: height - 164 - index * 18,
+          size: 9,
+          font: regular,
+          maxWidth: width - 96,
+        })
+      })
+  }
+
+  private emitPage(page: CrawlPage): void {
+    this.onEvent({ type: 'page', page: { ...page } })
+  }
+
+  private async capturePage(
+    page: CrawlPage,
+    options: CrawlOptions,
+    renderedPdfs: Map<string, RenderedPage>,
+    signal: AbortSignal,
+    total: number,
+    repeatedSelectors: string[] = [],
+    completed = page.index,
+  ): Promise<void> {
+    page.status = 'rendering'
+    this.emitPage(page)
+    this.emitProgress(
+      'rendering',
+      completed,
+      total,
+      `Capturing ${page.title || page.finalUrl || page.requestedUrl}`,
+      false,
+    )
+    try {
+      const rendered = await this.adapter.renderPdf(
+        page.finalUrl ?? page.requestedUrl,
+        options,
+        signal,
+        repeatedSelectors,
+      )
+      renderedPdfs.set(page.finalUrl ?? page.requestedUrl, rendered)
+      page.extractionMode = rendered.mode
+      page.extractionConfidence = rendered.confidence
+      page.extractionReason = rendered.reason
+      page.status = 'complete'
+    } catch (error) {
+      if (signal.aborted) {
+        throw new CrawlCancelledError()
+      }
+      page.status = 'failed'
+      page.error = this.errorMessage(error)
+    }
+    this.emitPage(page)
+  }
+
+  private findRepeatedBoilerplateSelectors(
+    signaturesByPage: Map<string, BoilerplateSignature[]>,
+    pages: CrawlPage[],
+  ): string[] {
+    const occurrences = new Map<string, { selector: string; pages: Set<string> }>()
+    for (const page of pages) {
+      const url = page.finalUrl ?? ''
+      for (const signature of signaturesByPage.get(url) ?? []) {
+        const occurrence = occurrences.get(signature.key) ?? {
+          selector: signature.selector,
+          pages: new Set<string>(),
+        }
+        occurrence.pages.add(url)
+        occurrences.set(signature.key, occurrence)
+      }
+    }
+    const minimumOccurrences = pages.length <= 2 ? 2 : 3
+    return [...occurrences.values()]
+      .filter((entry) => entry.pages.size >= minimumOccurrences)
+      .map((entry) => entry.selector)
+      .filter((selector, index, all) => all.indexOf(selector) === index)
+      .slice(0, 50)
+  }
+
+  private emitProgress(
+    phase: 'crawling' | 'rendering' | 'assembling' | 'writing',
+    completed: number,
+    total: number,
+    message: string,
+    determinate: boolean,
+  ): void {
+    this.onEvent({ type: 'progress', phase, completed, total, message, determinate })
+  }
+
+  private throwIfCancelled(signal: AbortSignal): void {
+    if (signal.aborted) {
+      throw new CrawlCancelledError()
+    }
+  }
+
+  private errorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : String(error)
+  }
+
+  private async writeOutput(path: string, data: Uint8Array): Promise<void> {
+    await mkdir(dirname(path), { recursive: true })
+    await writeFile(path, data)
+  }
+}

@@ -1,0 +1,34 @@
+# Dependencies and generated build output
+node_modules/
+dist/
+dist-electron/
+release/
+*.tsbuildinfo
+
+# Test and coverage output
+coverage/
+playwright-report/
+test-results/
+
+# Logs and local runtime state
+*.log
+*.local
+.env
+.env.*
+!.env.example
+
+# OS and editor metadata
+.DS_Store
+Thumbs.db
+.history/
+.vscode/
+.idea/
+
+# Local package and temporary files
+generated-image-*.png
+*.tmp
+*.temp
+
+# Electron-builder and package-manager transient data
+.electron/
+.npm-cache/

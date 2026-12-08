@@ -1,0 +1,28 @@
+appId: com.grabpages.app
+productName: GrabPages
+directories:
+  output: release
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - public/icon.png
+mac:
+  icon: public/icon.png
+  category: public.app-category.productivity
+  target:
+    - dmg
+    - zip
+win:
+  icon: public/icon.png
+  target:
+    - nsis
+    - portable
+linux:
+  icon: public/icon.png
+  target:
+    - AppImage
+    - deb
+  category: Utility
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
