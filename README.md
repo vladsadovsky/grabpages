@@ -80,6 +80,8 @@ npm run electron:build:linux
 Cross-platform artifacts generally need to be built and signed on their target
 operating system. The repository provides macOS DMG/ZIP, Windows NSIS/portable,
 and Linux AppImage/DEB targets.
+Windows artifacts use distinct, space-free names for the installer and portable
+executable so GitHub preserves their names and checksum entries.
 
 ## Agent-assisted GitHub releases
 

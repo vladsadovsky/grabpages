@@ -24,5 +24,8 @@ linux:
     - deb
   category: Utility
 nsis:
+  artifactName: GrabPages-${version}-win-${arch}-setup.${ext}
   oneClick: false
   allowToChangeInstallationDirectory: true
+portable:
+  artifactName: GrabPages-${version}-win-${arch}-portable.${ext}

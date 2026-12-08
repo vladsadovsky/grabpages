@@ -70,16 +70,17 @@ function currentPlatform(version) {
     }
   }
   if (process.platform === 'win32') {
+    const expectedAssets = [
+      `GrabPages-${version}-win-${process.arch}-setup.exe`,
+      `GrabPages-${version}-win-${process.arch}-portable.exe`,
+    ]
     return {
       id: 'win',
       label: 'Windows',
       arch: process.arch,
       buildCommand: 'electron:build:win',
-      expectedAssets: [`GrabPages*${version}*.exe`],
-      artifactPattern: (name, version) =>
-        (name.endsWith('.exe') || name.endsWith('.msi')) &&
-        name.includes(version) &&
-        name.startsWith('GrabPages'),
+      expectedAssets,
+      artifactPattern: (name) => expectedAssets.includes(name),
     }
   }
   if (process.platform === 'linux') {
@@ -219,6 +220,13 @@ async function main() {
 
   if (artifacts.length === 0) {
     fail(`No ${platform.label} artifacts found in ${releaseDirectory}.`)
+  }
+  if (platform.id === 'win') {
+    const builtNames = new Set(artifacts.map((path) => basename(path)))
+    const missing = platform.expectedAssets.filter((name) => !builtNames.has(name))
+    if (missing.length > 0) {
+      fail(`Missing Windows artifact(s): ${missing.join(', ')}`)
+    }
   }
 
   const checksumName = `GrabPages-${version}-${platform.id}-${platform.arch}.sha256`

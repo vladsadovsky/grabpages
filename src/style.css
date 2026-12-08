@@ -530,7 +530,7 @@ p {
   padding: 22px 24px 26px;
 }
 
-.dialog-fields.field-row {
+.dialog-fields .field-row {
   grid-template-columns: 1fr 1fr;
 }
 
@@ -542,7 +542,7 @@ p {
   font-weight: 700;
 }
 
-.dialog-fields input,
+.dialog-fields input:not([type="checkbox"]),
 .dialog-fields select {
   width: 100%;
   padding: 10px 11px;
@@ -553,10 +553,18 @@ p {
   background: #fff;
 }
 
-.dialog-fields input:focus,
+.dialog-fields input:not([type="checkbox"]):focus,
 .dialog-fields select:focus {
   border-color: #2ca58d;
   box-shadow: 0 0 0 3px rgb(44 165 141 / 0.12);
+}
+
+.dialog-fields input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  margin: 1px 0 0;
+  accent-color: #2ca58d;
 }
 
 .dialog-fields label small {
@@ -566,7 +574,10 @@ p {
 }
 
 .dialog-fields .checkbox {
+  align-items: flex-start;
+  gap: 10px !important;
   margin-top: 2px;
+  line-height: 1.45;
 }
 
 .policy-group {

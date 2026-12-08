@@ -115,7 +115,8 @@ function showTooltip(element: HTMLElement): void {
   tooltip.className = 'control-tooltip'
   tooltip.role = 'tooltip'
   tooltip.textContent = state.text
-  document.body.appendChild(tooltip)
+  const tooltipHost = element.closest('dialog[open]') ?? document.body
+  tooltipHost.appendChild(tooltip)
   state.tooltip = tooltip
 
   const describedBy = [state.describedBy, state.tooltipId].filter(Boolean).join(' ')
