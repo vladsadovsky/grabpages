@@ -1,6 +1,8 @@
 import { computed, ref } from 'vue'
 import type { CrawlOptions, CrawlPage, CrawlResult } from '../../shared/contracts/crawl'
 import { defaultCrawlOptions } from '../../shared/contracts/crawl'
+import { normalizeWebUrl } from '../../shared/urlHelpers'
+import { describeError, formatUserError } from '../../shared/userErrors'
 
 export function useCrawlSession() {
   const options = ref<CrawlOptions>({
@@ -13,6 +15,7 @@ export function useCrawlSession() {
   >('idle')
   const outputPath = ref('')
   const error = ref('')
+  const errorDetail = ref('')
   const notice = ref('')
   const result = ref<CrawlResult>()
   const isRunning = ref(false)
@@ -60,6 +63,7 @@ export function useCrawlSession() {
   }
 
   async function start(): Promise<void> {
+    options.value.url = normalizeWebUrl(options.value.url)
     if (
       (options.value.depth >= 4 || options.value.maxPages >= 200) &&
       !window.confirm(
@@ -75,6 +79,7 @@ export function useCrawlSession() {
       }
     }
     error.value = ''
+    errorDetail.value = ''
     notice.value = ''
     pages.value = []
     result.value = undefined
@@ -95,8 +100,10 @@ export function useCrawlSession() {
       pages.value = result.value.manifest.pages
       phase.value = 'complete'
     } catch (cause) {
-      error.value = cause instanceof Error ? cause.message : String(cause)
-      if (error.value.toLowerCase().includes('cancel')) {
+      const described = describeError(cause)
+      error.value = formatUserError(described)
+      errorDetail.value = described.technical ?? ''
+      if (described.technical?.includes('cancel') || error.value.toLowerCase().includes('cancel')) {
         phase.value = 'cancelled'
       }
     } finally {
@@ -139,6 +146,7 @@ export function useCrawlSession() {
     phase,
     outputPath,
     error,
+    errorDetail,
     notice,
     progress,
     progressPercent,

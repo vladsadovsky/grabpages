@@ -3,11 +3,20 @@ import { IPC_CHANNELS } from '../../shared/contracts/channels.js'
 import { crawlOptionsSchema } from '../../shared/contracts/crawl.js'
 import type { CrawlOptions } from '../../shared/contracts/crawl.js'
 import { suggestPdfFilename } from '../../shared/urlHelpers.js'
+import { describeError, formatUserError } from '../../shared/userErrors.js'
 import { CrawlOrchestrator } from '../services/crawlOrchestrator.js'
 import { ChromiumPageAdapter } from '../services/chromiumPageAdapter.js'
 
 let activeOrchestrator: CrawlOrchestrator | undefined
 let activeAdapter: ChromiumPageAdapter | undefined
+
+function parseCrawlOptions(rawOptions: unknown): CrawlOptions {
+  const parsed = crawlOptionsSchema.safeParse(rawOptions)
+  if (!parsed.success) {
+    throw new Error(formatUserError(describeError(parsed.error)))
+  }
+  return parsed.data
+}
 
 export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): void {
   ipcMain.handle(IPC_CHANNELS.chooseOutputPath, async (event, rawUrl: unknown) => {
@@ -43,12 +52,12 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
       if (sender !== getMainWindow()?.webContents) {
         throw new Error('IPC request came from an untrusted sender.')
       }
-      const options = crawlOptionsSchema.parse(rawOptions)
+      const options = parseCrawlOptions(rawOptions)
       if (typeof outputPath !== 'string' || !outputPath.endsWith('.pdf')) {
-        throw new Error('Choose a PDF output path.')
+        throw new Error('Choose an output file name ending in .pdf.')
       }
       if (activeOrchestrator) {
-        throw new Error('A crawl is already running.')
+        throw new Error('A crawl is already running. Wait for it to finish or cancel it first.')
       }
 
       activeAdapter = new ChromiumPageAdapter()

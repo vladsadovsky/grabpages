@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { normalizeWebUrl } from '../urlHelpers.js'
 
 export const traversalOrderSchema = z.enum(['breadth-first', 'depth-first', 'dom-order'])
 export const scopeModeSchema = z.enum(['exact-host', 'domain'])
@@ -8,7 +9,10 @@ export const contentModeSchema = z.enum(['full-page', 'auto-clean', 'clean-only'
 export const extractionStrategySchema = z.enum(['auto', 'semantic', 'readability'])
 
 export const crawlOptionsSchema = z.object({
-  url: z.url(),
+  url: z.preprocess(
+    (value) => (typeof value === 'string' ? normalizeWebUrl(value) : value),
+    z.url(),
+  ),
   depth: z.number().int().min(0).max(20),
   order: traversalOrderSchema,
   scope: scopeModeSchema,
@@ -88,6 +92,7 @@ export interface CrawlPage {
   status: PageStatus
   skipReason?: string
   error?: string
+  errorDetail?: string
   pdfPageCount?: number
   extractionMode?: 'full-page' | 'clean' | 'fallback'
   extractionConfidence?: number

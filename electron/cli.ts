@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import type { CrawlOptions, CrawlResult, CrawlEvent } from '../shared/contracts/crawl.js'
 import { crawlOptionsSchema, defaultCrawlOptions } from '../shared/contracts/crawl.js'
 import { isSiteHomePageUrl } from '../shared/urlHelpers.js'
+import { describeError, formatUserError } from '../shared/userErrors.js'
 import { CrawlCancelledError, CrawlOrchestrator } from './services/crawlOrchestrator.js'
 import { ChromiumPageAdapter } from './services/chromiumPageAdapter.js'
 
@@ -307,6 +308,6 @@ function numberOption(values: Map<string, string>, key: string, fallback: number
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  return formatUserError(describeError(error))
 }
 

@@ -447,6 +447,8 @@ export class ChromiumPageAdapter implements PageAdapter {
       }
       return { mode: 'fallback', reason: result.reason }
     }
-    throw new Error(result.reason)
+    throw new Error(
+      `Clean-content extraction did not find enough readable text (${result.reason}). Turn on “Fall back to full-page rendering” in the extraction settings to keep the full page.`,
+    )
   }
 }

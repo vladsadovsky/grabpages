@@ -157,6 +157,50 @@ describe('CrawlOrchestrator', () => {
     expect(result.manifest.pages.map((page) => page.title)).toEqual(['A'])
   })
 
+  it('accepts a start URL without a protocol', async () => {
+    class SchemeLessAdapter extends FixtureAdapter {
+      async inspect(url: string): Promise<LoadedPage> {
+        expect(url).toBe('https://example.com/a')
+        return graph['https://example.com/a']!
+      }
+    }
+
+    const orchestrator = new CrawlOrchestrator(new SchemeLessAdapter())
+    const result = await orchestrator.run({ ...baseOptions, url: 'example.com/a', depth: 0 })
+    expect(result.manifest.options.url).toBe('https://example.com/a')
+  })
+
+  it('does not inspect linked media files and keeps text documents', async () => {
+    class TextAndMediaAdapter extends FixtureAdapter {
+      async inspect(url: string): Promise<LoadedPage> {
+        if (url === 'https://example.com/a') {
+          return {
+            ...graph[url],
+            links: ['/audio.mp3', '/notes.txt'],
+          }
+        }
+        if (url === 'https://example.com/notes.txt') {
+          return {
+            requestedUrl: url,
+            finalUrl: url,
+            title: 'Notes',
+            contentType: 'text/plain; charset=utf-8',
+            links: [],
+            boilerplateSignatures: [],
+          }
+        }
+        throw new Error(`Unexpected media inspection: ${url}`)
+      }
+    }
+
+    const orchestrator = new CrawlOrchestrator(new TextAndMediaAdapter())
+    const result = await orchestrator.run({ ...baseOptions, depth: 1 })
+    expect(result.manifest.pages.map((page) => page.requestedUrl)).toEqual([
+      'https://example.com/a',
+      'https://example.com/notes.txt',
+    ])
+  })
+
   it('can exclude high-confidence common utility pages', async () => {
     class UtilityAdapter extends FixtureAdapter {
       async inspect(url: string): Promise<LoadedPage> {

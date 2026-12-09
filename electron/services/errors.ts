@@ -19,7 +19,9 @@ export class OutputWriteError extends Error {
 export class NoPagesRenderedError extends Error {
   readonly exitCode = 5
 
-  constructor(message = 'No crawled pages could be rendered.') {
+  constructor(
+    message = 'None of the crawled pages could be converted to PDF. Check the page list for the reason each page failed.',
+  ) {
     super(message)
     this.name = 'NoPagesRenderedError'
   }

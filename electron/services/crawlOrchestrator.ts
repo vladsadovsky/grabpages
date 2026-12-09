@@ -7,8 +7,15 @@ import type {
 } from '../../shared/contracts/crawl.js'
 import { crawlOptionsSchema } from '../../shared/contracts/crawl.js'
 import { getCommonPageConfidence } from '../../shared/urlHelpers.js'
+import { describeError, formatUserError } from '../../shared/userErrors.js'
 import type { PageAdapter, BoilerplateSignature, RenderedPage } from './pageAdapter.js'
-import { canonicalizeUrl, isUrlAllowedByPathPolicy, isUrlInScope } from './urlPolicy.js'
+import {
+  canonicalizeUrl,
+  isLikelyCrawlablePageUrl,
+  isTextPageContentType,
+  isUrlAllowedByPathPolicy,
+  isUrlInScope,
+} from './urlPolicy.js'
 import {
   PDFDict,
   PDFDocument,
@@ -57,12 +64,12 @@ export class CrawlOrchestrator {
   async run(options: CrawlOptions, outputPath?: string, manifestPath?: string): Promise<CrawlResult> {
     const parsed = crawlOptionsSchema.safeParse(options)
     if (!parsed.success) {
-      throw new Error(parsed.error.issues.map((issue) => issue.message).join('; '))
+      throw parsed.error
     }
 
     const canonicalStart = canonicalizeUrl(parsed.data.url)
     if (!canonicalStart) {
-      throw new Error('The start URL must be an absolute HTTP or HTTPS URL.')
+      throw new Error('The start URL must be an absolute HTTP or HTTPS URL, such as https://example.com.')
     }
 
     this.abortController = new AbortController()
@@ -128,7 +135,7 @@ export class CrawlOrchestrator {
         }
         finalPages.add(page.finalUrl)
 
-        if (loaded.contentType.toLowerCase().split(';', 1)[0]?.trim() !== 'text/html') {
+        if (!isTextPageContentType(loaded.contentType)) {
           page.status = 'skipped'
           page.skipReason = 'not-html'
           this.emitPage(page)
@@ -159,6 +166,7 @@ export class CrawlOrchestrator {
             !link ||
             queued.has(link) ||
             finalPages.has(link) ||
+            !isLikelyCrawlablePageUrl(link) ||
             !isUrlInScope(link, scopeRoot, parsed.data.scope) ||
             !isUrlAllowedByPathPolicy(
               link,
@@ -191,7 +199,7 @@ export class CrawlOrchestrator {
           throw new CrawlCancelledError()
         }
         page.status = 'failed'
-        page.error = this.errorMessage(error)
+        this.recordPageError(page, error)
         this.emitPage(page)
       }
     }
@@ -199,7 +207,7 @@ export class CrawlOrchestrator {
     let successful = manifest.pages.filter((page) => page.status === 'complete')
     if (successful.length === 0) {
       manifest.finishedAt = new Date().toISOString()
-      throw new Error('No HTML pages were successfully crawled.')
+      throw new Error(this.noPagesMessage(manifest.pages))
     }
 
     if (parsed.data.contentMode !== 'full-page') {
@@ -276,7 +284,7 @@ export class CrawlOrchestrator {
           throw new CrawlCancelledError()
         }
         page.status = 'failed'
-        page.error = this.errorMessage(error)
+        this.recordPageError(page, error)
       }
       this.emitPage(page)
     }
@@ -297,7 +305,10 @@ export class CrawlOrchestrator {
     try {
       outputBytes = await outputDocument.save()
     } catch (error) {
-      throw new PdfAssemblyError('Could not assemble the final PDF.', { cause: error })
+      throw new PdfAssemblyError(
+        'Could not assemble the final PDF. Try again, or crawl fewer pages.',
+        { cause: error },
+      )
     }
     if (outputPath) {
       try {
@@ -480,7 +491,7 @@ export class CrawlOrchestrator {
         throw new CrawlCancelledError()
       }
       page.status = 'failed'
-      page.error = this.errorMessage(error)
+      this.recordPageError(page, error)
     }
     this.emitPage(page)
   }
@@ -525,8 +536,21 @@ export class CrawlOrchestrator {
     }
   }
 
-  private errorMessage(error: unknown): string {
-    return error instanceof Error ? error.message : String(error)
+  private recordPageError(page: CrawlPage, error: unknown): void {
+    const described = describeError(error)
+    page.error = formatUserError(described)
+    page.errorDetail = described.technical
+  }
+
+  private noPagesMessage(pages: CrawlPage[]): string {
+    const failed = pages.find((page) => page.status === 'failed' && page.error)
+    if (failed?.error) {
+      return `GrabPages could not crawl any pages. ${failed.error}`
+    }
+    if (pages.length > 0 && pages.every((page) => page.skipReason === 'not-html')) {
+      return 'The start URL did not return a web page or text document, so there is nothing to convert. Check that the URL opens as readable content in a browser.'
+    }
+    return 'GrabPages did not find any pages to convert. Check the start URL and the crawl options.'
   }
 
   private async writeOutput(path: string, data: Uint8Array): Promise<void> {

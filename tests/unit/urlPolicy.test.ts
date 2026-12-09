@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   canonicalizeUrl,
+  isLikelyCrawlablePageUrl,
+  isTextPageContentType,
   isUrlAllowedByPathPolicy,
   isUrlInScope,
 } from '../../electron/services/urlPolicy.js'
@@ -15,6 +17,23 @@ describe('URL policy', () => {
   it('rejects unsafe and unsupported protocols', () => {
     expect(canonicalizeUrl('javascript:alert(1)')).toBeUndefined()
     expect(canonicalizeUrl('file:///tmp/example.html')).toBeUndefined()
+  })
+
+  it('avoids following known non-page file links', () => {
+    expect(isLikelyCrawlablePageUrl('https://example.com/audio/episode.mp3')).toBe(false)
+    expect(isLikelyCrawlablePageUrl('https://example.com/video/movie.mp4')).toBe(false)
+    expect(isLikelyCrawlablePageUrl('https://example.com/files/guide.pdf')).toBe(false)
+    expect(isLikelyCrawlablePageUrl('https://example.com/docs/article')).toBe(true)
+    expect(isLikelyCrawlablePageUrl('https://example.com/notes.txt')).toBe(true)
+    expect(isLikelyCrawlablePageUrl('https://example.com/page.php')).toBe(true)
+  })
+
+  it('accepts readable web and text response types', () => {
+    expect(isTextPageContentType('text/html; charset=utf-8')).toBe(true)
+    expect(isTextPageContentType('text/plain')).toBe(true)
+    expect(isTextPageContentType('application/xhtml+xml')).toBe(true)
+    expect(isTextPageContentType('audio/mpeg')).toBe(false)
+    expect(isTextPageContentType('application/pdf')).toBe(false)
   })
 
   it('distinguishes exact host and registrable-domain scope', () => {

@@ -2,11 +2,21 @@ import { describe, expect, it } from 'vitest'
 import {
   getCommonPageConfidence,
   isSiteHomePageUrl,
+  normalizeWebUrl,
   suggestPdfFilename,
 } from '../../shared/urlHelpers.js'
 
 describe('URL helpers', () => {
+  it('normalizes web addresses without requiring a visible protocol', () => {
+    expect(normalizeWebUrl(' example.com/docs ')).toBe('https://example.com/docs')
+    expect(normalizeWebUrl('//example.com/docs')).toBe('https://example.com/docs')
+    expect(normalizeWebUrl('http://example.com/docs')).toBe('http://example.com/docs')
+    expect(normalizeWebUrl('example.com:8443/docs')).toBe('https://example.com:8443/docs')
+    expect(normalizeWebUrl('localhost:3000/docs')).toBe('https://localhost:3000/docs')
+  })
+
   it('recognizes home documents with URL semantics', () => {
+    expect(isSiteHomePageUrl('example.com/')).toBe(true)
     expect(isSiteHomePageUrl('https://example.com/')).toBe(true)
     expect(isSiteHomePageUrl('https://example.com/index.php?from=nav')).toBe(true)
     expect(isSiteHomePageUrl('https://example.com/guide')).toBe(false)

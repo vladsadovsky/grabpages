@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useCrawlSession } from './composables/useCrawlSession'
 import { isSiteHomePageUrl } from '../shared/urlHelpers'
+import { normalizeWebUrl } from '../shared/urlHelpers'
 import type { Appearance } from '../shared/contracts/crawl'
 
 const session = useCrawlSession()
@@ -11,6 +12,7 @@ const {
   phase,
   outputPath,
   error,
+  errorDetail,
   notice,
   progress,
   progressPercent,
@@ -124,6 +126,10 @@ function clearExampleOnFirstFocus(): void {
     options.value.url = ''
   }
   initialUrlFocused.value = true
+}
+
+function normalizeUrlInput(): void {
+  options.value.url = normalizeWebUrl(options.value.url)
 }
 
 function openScopeDialog(): void {
@@ -253,10 +259,15 @@ async function buildPdf(): Promise<void> {
           Start URL
           <input
             v-model="options.url"
-            type="url"
+            type="text"
+            inputmode="url"
+            autocomplete="url"
+            autocapitalize="none"
+            spellcheck="false"
             required
             placeholder="https://example.com/docs"
             @focus="clearExampleOnFirstFocus"
+            @blur="normalizeUrlInput"
           />
         </label>
 
@@ -407,7 +418,13 @@ async function buildPdf(): Promise<void> {
         </div>
       </header>
 
-      <div v-if="error" class="message error">{{ error }}</div>
+      <div v-if="error" class="message error">
+        {{ error }}
+        <details v-if="errorDetail">
+          <summary>Technical details</summary>
+          <code>{{ errorDetail }}</code>
+        </details>
+      </div>
       <div v-if="notice" class="message warning">{{ notice }}</div>
       <div v-else-if="result" class="message success">
         Saved {{ result.outputPath }}<span v-if="hasErrors"> with page-level errors</span>.

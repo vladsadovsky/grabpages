@@ -497,6 +497,24 @@ p {
   background: #fee8e5;
 }
 
+.message.error details {
+  margin-top: 6px;
+  font-size: 0.85em;
+}
+
+.message.error summary {
+  cursor: pointer;
+  opacity: 0.8;
+}
+
+.message.error code {
+  display: block;
+  margin-top: 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 .message.warning {
   color: #6f5521;
   background: #fff2cf;
@@ -619,18 +637,22 @@ p {
 }
 
 .settings-dialog form {
-  display: grid;
-  grid-template-rows: auto minmax(0, auto) auto;
+  display: flex;
+  flex-direction: column;
   max-height: calc(100vh - 40px);
+  min-height: 0;
 }
 
 .settings-dialog form > .dialog-fields {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
 }
 
 .settings-dialog header,
 .settings-dialog footer {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
   gap: 16px;

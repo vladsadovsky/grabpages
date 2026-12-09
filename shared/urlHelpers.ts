@@ -33,9 +33,23 @@ const COMMON_PAGE_NAMES = new Map([
 
 const INDEX_FILE_PATTERN = /^(?:index|default)\.(?:html?|php|aspx)$/i
 
+export function normalizeWebUrl(rawUrl: string): string {
+  const value = rawUrl.trim()
+  if (!value) {
+    return ''
+  }
+  if (value.startsWith('//')) {
+    return `https:${value}`
+  }
+  if (/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(value)) {
+    return value
+  }
+  return `https://${value}`
+}
+
 export function isSiteHomePageUrl(rawUrl: string): boolean {
   try {
-    const url = new URL(rawUrl)
+    const url = new URL(normalizeWebUrl(rawUrl))
     return HOME_DOCUMENTS.has(url.pathname.toLowerCase())
   } catch {
     return false
@@ -67,7 +81,7 @@ export function getCommonPageConfidence(rawUrl: string): number {
 export function suggestPdfFilename(rawUrl: string): string {
   let stem = 'grabpages-site'
   try {
-    const url = new URL(rawUrl)
+    const url = new URL(normalizeWebUrl(rawUrl))
     const host = url.hostname
       .replace(/^www\./i, '')
       .split('.')
